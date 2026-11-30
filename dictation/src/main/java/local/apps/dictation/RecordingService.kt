@@ -31,6 +31,7 @@ class RecordingService : Service() {
         const val ACTION_STOP = "local.apps.dictation.STOP"
         const val TAG = "Dictation"
         private const val CHANNEL = "recording"
+        // The microphone gives the form the core writes: takes::SAMPLE_RATE, 16-bit, mono.
         private const val SAMPLE_RATE = 16_000
 
         /** The take being written, or null when nothing records. */

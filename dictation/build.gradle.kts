@@ -1,10 +1,12 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "local.apps.dictation"
-    compileSdk = 36
+    // 37.2: the current Compose libraries ask for 37.1 or later to compile; the target stays 36.
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "local.apps.dictation"
@@ -16,6 +18,8 @@ android {
         versionName = "0.1.0"
     }
 
+    buildFeatures { compose = true }
+
     ndkVersion = "30.0.16248370"
 
     buildTypes {
@@ -25,6 +29,12 @@ android {
     }
 
     sourceSets["main"].jniLibs.directories.add("build/rustJniLibs")
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
 }
 
 // The Rust core (rust/dictation-android) is built for each ABI the APK carries, with the NDK's

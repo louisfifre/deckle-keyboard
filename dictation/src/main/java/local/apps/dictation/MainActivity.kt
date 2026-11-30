@@ -1,27 +1,32 @@
 package local.apps.dictation
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -30,22 +35,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.io.File
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
-/** One button to start and stop, the state, and the list of takes: a touch plays one back. */
+/** One button that starts and stops a dictation, its state, and the panel of its text with a button that copies it all. */
 class MainActivity : ComponentActivity() {
 
-    private val dir by lazy { File(filesDir, "takes") }
     // Bumped on each resume and each recording start or stop: the screen reloads when it changes.
     private var version by mutableIntStateOf(0)
-    private var player: MediaPlayer? = null
-    private var playing: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,17 +68,19 @@ class MainActivity : ComponentActivity() {
             if (!refused) startForegroundService(service)
         }
         // Reading version makes the screen reload when it changes.
-        val recording = RecordingService.current.also { version }
-        // A take the app stopped writing without closing it (the app was killed) is closed here.
-        val takes = remember(version) { Core.repair(dir.path, recording?.path); Core.takes(dir) }
-        val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+        val recording = RecordingService.current.also { version } != null
+        // No transcription exists yet: nothing writes the text, so the panel stays empty.
+        val text = ""
 
         Scaffold { padding ->
-            Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Button(
                     onClick = {
                         refused = false
-                        if (recording != null) {
+                        if (recording) {
                             startService(Intent(service).setAction(RecordingService.ACTION_STOP))
                         } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             startForegroundService(service)
@@ -86,27 +89,33 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(if (recording != null) R.string.stop else R.string.start)) }
-                Text(
-                    stringResource(if (refused) R.string.mic_refused else if (recording != null) R.string.state_recording else R.string.state_idle),
-                    Modifier.padding(vertical = 12.dp),
-                )
-                if (takes.isEmpty()) Text(stringResource(R.string.no_takes))
-                LazyColumn {
-                    items(takes) { take ->
-                        val s = take.seconds
-                        val length = "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
-                        ListItem(Modifier.clickable { play(take.file) }) {
-                            Text(stringResource(R.string.take_line, take.start.format(format), length))
-                        }
+                ) { Text(stringResource(if (recording) R.string.stop else R.string.start)) }
+                Text(stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle))
+                OutlinedCard(Modifier.fillMaxWidth().weight(1f)) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.text_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        // Android 13 and later confirm a copy themselves: the app adds no message of its own.
+                        TextButton(onClick = { copy(text) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
                     }
+                    Text(
+                        text.ifEmpty { stringResource(R.string.no_text) },
+                        Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
     }
 
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.text_title), text))
+    }
+
     override fun onResume() {
         super.onResume()
+        // A file the app stopped writing without closing it (the app was killed) is closed here,
+        // so that its sound is whole when the transcription reads it.
+        Core.repair(File(filesDir, "dictations").path, RecordingService.current?.path)
         RecordingService.onChange = { version++ }
         version++
     }
@@ -114,31 +123,5 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         RecordingService.onChange = null
         super.onPause()
-    }
-
-    override fun onStop() {
-        stopPlaying()
-        super.onStop()
-    }
-
-    /** Plays a take; a touch on the take that plays stops it. */
-    private fun play(take: File) {
-        val same = take == playing
-        stopPlaying()
-        // The take being written has no length in its header yet: it plays once it is closed.
-        if (same || take == RecordingService.current) return
-        player = MediaPlayer().apply {
-            setDataSource(take.path)
-            setOnCompletionListener { stopPlaying() }
-            prepare()
-            start()
-        }
-        playing = take
-    }
-
-    private fun stopPlaying() {
-        player?.release()
-        player = null
-        playing = null
     }
 }

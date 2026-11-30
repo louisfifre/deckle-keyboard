@@ -1,5 +1,6 @@
 package local.apps.dictation
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,9 +23,9 @@ import java.io.IOException
 import java.time.LocalDateTime
 
 /**
- * Records one take in a foreground service of type microphone: Android keeps it
- * running with the screen locked, as long as it was started while the app was
- * in front of the user.
+ * Records the sound of one dictation in a foreground service of type microphone: Android keeps
+ * it running with the screen locked, as long as it was started while the app was in front of
+ * the user. The sound goes to a file as it comes, and the file stays until a text exists.
  */
 class RecordingService : Service() {
 
@@ -32,10 +33,11 @@ class RecordingService : Service() {
         const val ACTION_STOP = "local.apps.dictation.STOP"
         const val TAG = "Dictation"
         private const val CHANNEL = "recording"
-        // The microphone gives the form the core writes: takes::SAMPLE_RATE, 16-bit, mono.
-        private const val SAMPLE_RATE = 16_000
+        // What Android holds for the app between two reads: at least one second up to 96 kHz.
+        // getMinBufferSize cannot tell, as it needs a rate and the rate is the microphone's.
+        private const val BUFFER_BYTES = 192_000
 
-        /** The take being written, or null when nothing records. */
+        /** The file of the dictation being recorded, or null when nothing records. */
         @Volatile
         var current: File? = null
             private set
@@ -65,19 +67,22 @@ class RecordingService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:recording")
             .apply { acquire() }
 
+        val recorder = microphone() ?: run { fail(); return START_NOT_STICKY }
+        val rate = recorder.sampleRate
         val now = LocalDateTime.now()
         val handle = try {
-            Core.start(File(filesDir, "takes").path, now.year, now.monthValue, now.dayOfMonth, now.hour, now.minute, now.second)
+            Core.start(File(filesDir, "dictations").path, now.year, now.monthValue, now.dayOfMonth, now.hour, now.minute, now.second, rate)
         } catch (e: IOException) {
-            Log.e(TAG, "take not created", e)
+            Log.e(TAG, "file not created", e)
+            recorder.release()
             fail()
             return START_NOT_STICKY
         }
-        val take = File(Core.path(handle))
-        current = take
+        val file = File(Core.path(handle))
+        current = file
         running = true
-        thread = Thread({ record(handle) }, "recording").apply { start() }
-        Log.i(TAG, "recording started: ${take.name}")
+        thread = Thread({ record(recorder, handle) }, "recording").apply { start() }
+        Log.i(TAG, "recording started: ${file.name} at $rate Hz")
         onChange?.invoke()
         // Not restarted by Android if killed: the microphone may only start while the app is in front.
         return START_NOT_STICKY
@@ -93,53 +98,61 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
-    private fun record(handle: Long) {
-        var failed = false
-        // The raw sound when the device declares it; otherwise the speech source, which Android's
-        // compatibility rules keep free of noise reduction and gain control by default.
+    /**
+     * The microphone at its own rate: no rate is asked, so Android gives the one of the device
+     * it selects for capture, and nothing is resampled. The raw sound when the device declares
+     * it; otherwise the speech source, which Android's compatibility rules keep free of noise
+     * reduction and gain control by default. Null when the microphone cannot be opened.
+     */
+    @SuppressLint("MissingPermission") // The screen starts the service only once the permission is granted.
+    private fun microphone(): AudioRecord? {
         val raw = getSystemService(AudioManager::class.java)
             .getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) != null
         Log.i(TAG, "microphone source: ${if (raw) "UNPROCESSED" else "VOICE_RECOGNITION"}")
+        return try {
+            AudioRecord.Builder()
+                .setAudioSource(if (raw) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(BUFFER_BYTES)
+                .build()
+        } catch (e: Exception) {
+            // SecurityException without the permission, UnsupportedOperationException without a microphone.
+            Log.e(TAG, "microphone not opened", e)
+            null
+        }
+    }
+
+    private fun record(recorder: AudioRecord, handle: Long) {
+        var failed = false
         try {
-            val recorder = AudioRecord(
-                if (raw) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4,
-            )
-            try {
-                if (recorder.state == AudioRecord.STATE_INITIALIZED) {
-                    // Each read goes straight to the file: if the app dies, all sound read so far is on the phone.
-                    recorder.startRecording()
-                    val buffer = ByteArray(SAMPLE_RATE * 2 / 10) // 0.1 s of 16-bit samples
-                    while (running) {
-                        val n = recorder.read(buffer, 0, buffer.size)
-                        if (n < 0) {
-                            Log.e(TAG, "microphone read failed: $n")
-                            failed = true
-                            break
-                        }
-                        Core.append(handle, buffer, n)
-                    }
-                    recorder.stop()
-                } else {
+            // Each read goes straight to the file: if the app dies, all sound read so far is on the phone.
+            recorder.startRecording()
+            val buffer = ByteArray(recorder.sampleRate * 2 / 10) // 0.1 s of 16-bit samples
+            while (running) {
+                val n = recorder.read(buffer, 0, buffer.size)
+                if (n < 0) {
+                    Log.e(TAG, "microphone read failed: $n")
                     failed = true
+                    break
                 }
-            } finally {
-                recorder.release()
+                Core.append(handle, buffer, n)
             }
-        } catch (e: SecurityException) {
-            Log.e(TAG, "microphone refused", e)
-            failed = true
+            recorder.stop()
         } catch (e: IOException) {
-            Log.e(TAG, "take not written", e)
+            Log.e(TAG, "sound not written", e)
             failed = true
+        } finally {
+            recorder.release()
         }
         try {
             Core.finish(handle)
         } catch (e: IOException) {
-            Log.e(TAG, "take not closed", e)
+            Log.e(TAG, "file not closed", e)
             failed = true
         }
         if (failed) fail()

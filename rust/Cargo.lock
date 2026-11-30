@@ -28,9 +28,13 @@ dependencies = [
 name = "dictation-android"
 version = "0.1.0"
 dependencies = [
+ "dictation-core",
  "jni",
- "takes",
 ]
+
+[[package]]
+name = "dictation-core"
+version = "0.1.0"
 
 [[package]]
 name = "jni"
@@ -172,10 +176,6 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
-
-[[package]]
-name = "takes"
-version = "0.1.0"
 
 [[package]]
 name = "thiserror"

@@ -9,5 +9,5 @@ name = "dictation"
 crate-type = ["cdylib"]
 
 [dependencies]
-takes = { path = "../takes" }
+dictation-core = { path = "../dictation-core" }
 jni = "0.22.4"

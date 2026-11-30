@@ -6,9 +6,10 @@
     <string name="state_idle">Prêt.</string>
     <string name="state_recording">Enregistre. Tu peux verrouiller l\'écran.</string>
     <string name="mic_refused">Sans accès au micro, rien ne peut s\'enregistrer. Autorise-le dans les réglages de l\'app.</string>
-    <string name="mic_failed">Le micro n\'a pas pu s\'ouvrir. La prise est gardée jusqu\'à cet instant.</string>
-    <string name="no_takes">Aucune prise.</string>
-    <string name="take_line">%1$s · %2$s</string>
+    <string name="mic_failed">Le micro n\'a pas pu s\'ouvrir. Le son est gardé jusqu\'à cet instant.</string>
+    <string name="text_title">Texte</string>
+    <string name="copy_all">Tout copier</string>
+    <string name="no_text">Aucun texte. La transcription n\'est pas encore dans l\'app.</string>
     <string name="channel_name">Enregistrement</string>
     <string name="notification_title">Enregistre</string>
     <string name="notification_text">Le son est écrit sur le téléphone au fil de la parole.</string>

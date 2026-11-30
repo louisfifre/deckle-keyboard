@@ -1,6 +1,6 @@
 //! The Android side of the core: it turns Java values into Rust ones and back, and holds no
 //! logic of its own. Every function here is a native method of the Kotlin object
-//! `local.apps.dictation.Core`; the work is done by the `takes` crate.
+//! `local.apps.dictation.Core`; the work is done by the `dictation-core` crate.
 //!
 //! An `io::Error` becomes a thrown `java.io.IOException` and the function returns a neutral
 //! value. A panic is caught by `with_env` and thrown as a `RuntimeException`: it never unwinds
@@ -9,12 +9,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use dictation_core::{Moment, Recording};
 use jni::errors::{Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JObject, JString};
 use jni::strings::JNIString;
 use jni::sys::{jint, jlong};
 use jni::{Env, EnvUnowned, jni_mangle, jni_str};
-use takes::{Moment, Recording};
 
 /// Hands back the value of an io result, or throws its error as an `IOException` and gives
 /// the neutral value.
@@ -40,6 +40,7 @@ pub fn start<'l>(
     hour: jint,
     minute: jint,
     second: jint,
+    sample_rate: jint,
 ) -> jlong {
     env.with_env(|env| {
         let dir = path_of(env, &dir)?;
@@ -51,7 +52,7 @@ pub fn start<'l>(
             minute: minute as u8,
             second: second as u8,
         };
-        let started = Recording::start(&dir, at).map(|r| Box::into_raw(Box::new(r)) as jlong);
+        let started = Recording::start(&dir, at, sample_rate as u32).map(|r| Box::into_raw(Box::new(r)) as jlong);
         or_throw(env, started)
     })
     .resolve::<ThrowRuntimeExAndDefault>()
@@ -111,21 +112,8 @@ pub fn repair<'l>(
     env.with_env(|env| {
         let dir = path_of(env, &dir)?;
         let recording = if recording.is_null() { None } else { Some(path_of(env, &recording)?) };
-        let repaired = takes::repair(&dir, recording.as_deref().map(Path::new));
+        let repaired = dictation_core::repair(&dir, recording.as_deref().map(Path::new));
         or_throw(env, repaired)
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
-}
-
-#[jni_mangle("local.apps.dictation.Core")]
-pub fn list<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) -> JString<'l> {
-    env.with_env(|env| {
-        let dir = path_of(env, &dir)?;
-        let lines: Vec<String> = takes::list(&dir)
-            .iter()
-            .map(|t| format!("{}\t{}\t{}", t.path.display(), t.start, t.seconds))
-            .collect();
-        JString::from_str(env, lines.join("\n"))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

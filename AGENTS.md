@@ -23,6 +23,8 @@ Gradle builds the Rust core for each Android ABI with the NDK's clang as linker 
 
 The APK lands in `dictation/build/outputs/apk/debug/`. How the machine is set up: `docs/workshop-setup.md`.
 
+`.\scripts\check-on-emulator.ps1` runs the recorder's checks on the emulator, always with `-no-audio`, and leaves an MP4 and a result per check in `checks/`, which git ignores: `docs/emulator-checks.md`.
+
 ## Where the rest lives
 
 - What each application does for the maintainer: `specs/`, one file per goal, and `specs/phone.md` for the whole.

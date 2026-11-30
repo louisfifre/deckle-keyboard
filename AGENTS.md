@@ -10,6 +10,8 @@ Application code is written here, not taken from another application: looking at
 
 Nothing is published: no store, no remote, until the maintainer says so.
 
+Before you build or judge a screen, read the Material 3 skill, `.agents/skills/material-3/SKILL.md`, and the Material 3 pages it sends you to.
+
 ## Build
 
 `JAVA_HOME` points to the JDK that ships with Android Studio, and `local.properties` (not versioned) names the SDK as `sdk.dir`. Then, from the root:

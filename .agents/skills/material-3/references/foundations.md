@@ -1,0 +1,104 @@
+---
+description: use when a screen needs Material 3's foundations (accessibility, content design, devices, design tokens, interaction, layout, usability and M3 Expressive), to find each page of m3.material.io/foundations in the site's own order.
+---
+
+# Foundations, m3.material.io
+
+The tree follows the site's navigation drawer, read on 30 November 2026. A bold name without a link is a group of the drawer, not a page. A topic's tabs are its pages, in the order the site shows them. The quoted line is the lead the page shows under its heading; it is written once per topic, and the tabs share it.
+
+- [Foundations overview](https://m3.material.io/foundations): "Foundations inform the basis of any great user interface, from accessibility standards to essential patterns for layout and interaction."
+- **Accessibility**
+  - Overview: "Accessible design enables users with diverse abilities to navigate, understand, and enjoy a UI"
+    - [Principles](https://m3.material.io/foundations/overview/principles)
+    - [Assistive technology](https://m3.material.io/foundations/overview/assistive-technology)
+  - Designing: "Implement intuitive, accessible layouts, considering structure, color, and flow"
+    - [Overview](https://m3.material.io/foundations/designing/overview)
+    - [Color contrast](https://m3.material.io/foundations/designing/color-contrast)
+    - [Structure](https://m3.material.io/foundations/designing/structure)
+    - [Flow](https://m3.material.io/foundations/designing/flow)
+    - [Elements](https://m3.material.io/foundations/designing/elements)
+  - Writing and text: "Ensure text is helpful, clear, and resilient to change"
+    - [Best practices](https://m3.material.io/foundations/writing/best-practices)
+    - [Text truncation](https://m3.material.io/foundations/writing/text-truncation)
+    - [Text resizing](https://m3.material.io/foundations/writing/text-resizing)
+- Building for all: "Building for everyone with everyone"
+  - [User needs](https://m3.material.io/foundations/building-for-all/user-needs)
+  - [Co-design](https://m3.material.io/foundations/building-for-all/co-design)
+- **Content design**
+  - [Overview](https://m3.material.io/foundations/content-design/overview): "UX writing and information design make UIs easy to use"
+  - [Alt text](https://m3.material.io/foundations/content-design/alt-text): "Effective alt text describes the meaning and context of images for screen reader users"
+  - Global writing: "Global writing is easier to read, understand, and translate."
+    - [Overview](https://m3.material.io/foundations/content-design/global-writing/overview)
+    - [Word choice](https://m3.material.io/foundations/content-design/global-writing/word-choice)
+  - [Notifications](https://m3.material.io/foundations/content-design/notifications): "Notifications help people see information they need or want at the right time"
+  - Style guide: "UI text should be understandable by anyone, anywhere"
+    - [UX writing best practices](https://m3.material.io/foundations/content-design/style-guide/ux-writing-best-practices)
+    - [Word choice](https://m3.material.io/foundations/content-design/style-guide/word-choice)
+    - [Grammar and punctuation](https://m3.material.io/foundations/content-design/style-guide/grammar-and-punctuation)
+- [Customizing Material](https://m3.material.io/foundations/customization): "Customization creates unique branded products with familiar patterns and accessible interactions"
+- **Devices**
+  - Desktop: "Create desktop experiences with adaptive layouts and multiple inputs"
+    - [Overview](https://m3.material.io/foundations/desktop/overview)
+    - [Layout](https://m3.material.io/foundations/desktop/layout)
+    - [Components](https://m3.material.io/foundations/desktop/components)
+    - [Interaction](https://m3.material.io/foundations/desktop/interaction)
+  - Watches: "Watches have special design considerations and interaction patterns"
+    - [Overview](https://m3.material.io/foundations/watches/overview)
+    - [Foundations](https://m3.material.io/foundations/watches/foundations)
+    - [Styles](https://m3.material.io/foundations/watches/styles)
+    - [Layout](https://m3.material.io/foundations/watches/layout)
+  - **XR**
+    - Design: "Resources and guidance for immersive extended reality (XR) devices"
+      - [Overview](https://m3.material.io/foundations/xr/design/overview)
+      - [Interaction](https://m3.material.io/foundations/xr/design/interaction)
+      - [Layout](https://m3.material.io/foundations/xr/design/layout)
+      - [Accessibility](https://m3.material.io/foundations/xr/design/accessibility)
+    - Components: "Learn how Material 3 Expressive components adapt to extended reality devices"
+      - [Overview](https://m3.material.io/foundations/xr/components/overview)
+      - [App bars](https://m3.material.io/foundations/xr/components/app-bars)
+      - [Dialogs](https://m3.material.io/foundations/xr/components/dialogs)
+      - [Nav bar](https://m3.material.io/foundations/xr/components/nav-bar)
+      - [Nav rail](https://m3.material.io/foundations/xr/components/nav-rail)
+      - [Toolbars](https://m3.material.io/foundations/xr/components/toolbars)
+- Design tokens: "Design tokens are the building blocks of all UI elements."
+  - [Overview](https://m3.material.io/foundations/design-tokens/overview)
+  - [How to use tokens](https://m3.material.io/foundations/design-tokens/how-to-use-tokens)
+- **Interaction**
+  - [Gestures](https://m3.material.io/foundations/interaction/gestures): "Gestures are all the ways people interact with UI elements using touch"
+  - [Inputs](https://m3.material.io/foundations/interaction/inputs): "Inputs are devices that provide interactive control of an app."
+  - [Selection](https://m3.material.io/foundations/interaction/selection): "Selection is how people interact with UI elements or choose which items to act on"
+  - States: "States show the interaction status of a component or UI element"
+    - [Overview](https://m3.material.io/foundations/interaction/states/overview)
+    - [State layers](https://m3.material.io/foundations/interaction/states/state-layers)
+    - [Applying states](https://m3.material.io/foundations/interaction/states/applying-states)
+- **Layout**
+  - Overview: "Layout is the visual and strategic arrangement of elements on a screen"
+    - [Overview](https://m3.material.io/foundations/layout/layout-overview/overview)
+    - [Parts of layout](https://m3.material.io/foundations/layout/layout-overview/parts-of-layout)
+    - [Adaptive design](https://m3.material.io/foundations/layout/layout-overview/adaptive-design)
+  - Scaffold: "A fundamental UI design structure that provides a standard platform for assembling key components"
+    - [Overview](https://m3.material.io/foundations/layout/scaffold/overview)
+    - [Bars](https://m3.material.io/foundations/layout/scaffold/bars)
+    - [Rails](https://m3.material.io/foundations/layout/scaffold/rails)
+    - [Panes](https://m3.material.io/foundations/layout/scaffold/panes)
+  - Grids & spacing: "Grids and spacing organize content and actions for any layout"
+    - [Overview](https://m3.material.io/foundations/layout/grids-spacing/overview)
+    - [Grids](https://m3.material.io/foundations/layout/grids-spacing/grids)
+    - [Spacing](https://m3.material.io/foundations/layout/grids-spacing/spacing)
+    - [Density](https://m3.material.io/foundations/layout/grids-spacing/density)
+  - Breakpoints: "Breakpoints ensure layouts work across a wide range of devices"
+    - [Overview](https://m3.material.io/foundations/layout/breakpoints/overview)
+    - [Compact](https://m3.material.io/foundations/layout/breakpoints/compact)
+    - [Medium](https://m3.material.io/foundations/layout/breakpoints/medium)
+    - [Expanded](https://m3.material.io/foundations/layout/breakpoints/expanded)
+    - [Large & extra-large](https://m3.material.io/foundations/layout/breakpoints/large-extra-large)
+  - [Bidirectionality & RTL](https://m3.material.io/foundations/layout/bidirectionality-rtl): "Design products that adapt to languages that read right-to-left (RTL)"
+  - Canonical examples: "Canonical layout examples are designs for common screen layouts across all breakpoints"
+    - [Overview](https://m3.material.io/foundations/layout/canonical-examples/overview)
+    - [Feed](https://m3.material.io/foundations/layout/canonical-examples/feed)
+    - [List-detail](https://m3.material.io/foundations/layout/canonical-examples/list-detail)
+    - [Supporting pane](https://m3.material.io/foundations/layout/canonical-examples/supporting-pane)
+- Usability: "Usability focuses on making products intuitive and easy to understand for everyone"
+  - [Overview](https://m3.material.io/foundations/usability/overview)
+  - [Applying M3 Expressive](https://m3.material.io/foundations/usability/applying-m-3-expressive)
+- [Material A-Z](https://m3.material.io/foundations/glossary): "Get to know the key terms and concepts behind Material, from A to Z"

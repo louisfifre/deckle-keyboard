@@ -1,0 +1,61 @@
+---
+description: use when a screen needs Material 3's styles (color, elevation, icons, motion, shape, spacing, typography), to find each page of m3.material.io/styles in the site's own order.
+---
+
+# Styles, m3.material.io
+
+The tree follows the site's navigation drawer, read on 30 November 2026. A bold name without a link is a group of the drawer, not a page. A topic's tabs are its pages, in the order the site shows them. The quoted line is the lead the page shows under its heading; it is written once per topic, and the tabs share it.
+
+- [Styles overview](https://m3.material.io/styles): "Styles are the visual aspects of a UI that give it a distinct look and feel."
+- **Color**
+  - Color system: "Create accessible, personal color schemes communicating your product's hierarchy, state, and brand"
+    - [Overview](https://m3.material.io/styles/color/system/overview)
+    - [How the system works](https://m3.material.io/styles/color/system/how-the-system-works)
+  - [Color roles](https://m3.material.io/styles/color/roles): "There are 26 standard color roles organized into six groups: primary, secondary, tertiary, error, surface, and outline"
+  - **Color schemes**
+    - [Choosing a scheme](https://m3.material.io/styles/color/choosing-a-scheme): "Static color schemes emphasize brand and uniformity, while dynamic schemes emphasize content or user settings to make products feel more personal"
+    - Static: "Static color schemes are ideal for branded products that should have a consistent, uniform design"
+      - [Baseline](https://m3.material.io/styles/color/static/baseline)
+      - [Custom brand](https://m3.material.io/styles/color/static/custom-brand)
+    - Dynamic: "Dynamic color can change a color palette to match user settings, like wallpapers, or in-product content"
+      - [Choosing a source](https://m3.material.io/styles/color/dynamic/choosing-a-source)
+      - [User-generated source](https://m3.material.io/styles/color/dynamic/user-generated-source)
+      - [Content-based source](https://m3.material.io/styles/color/dynamic/content-based-source)
+  - Advanced: "Apply, define, or adjust colors to create a fine-tuned, unique color experience"
+    - [Overview](https://m3.material.io/styles/color/advanced/overview)
+    - [Apply colors](https://m3.material.io/styles/color/advanced/apply-colors)
+    - [Define new colors](https://m3.material.io/styles/color/advanced/define-new-colors)
+    - [Adjust existing colors](https://m3.material.io/styles/color/advanced/adjust-existing-colors)
+  - [Color resources](https://m3.material.io/styles/color/resources): "Use color tools and tutorials to quickly create and apply color palettes"
+- Elevation: "Elevation is the distance between two surfaces on the z-axis"
+  - [Overview](https://m3.material.io/styles/elevation/overview)
+  - [Applying elevation](https://m3.material.io/styles/elevation/applying-elevation)
+  - [Tokens](https://m3.material.io/styles/elevation/tokens)
+- Icons: "Icons are small symbols to easily identify actions and categories"
+  - [Overview](https://m3.material.io/styles/icons/overview)
+  - [Designing icons](https://m3.material.io/styles/icons/designing-icons)
+  - [Applying icons](https://m3.material.io/styles/icons/applying-icons)
+- **Motion**
+  - Motion physics system: "The motion physics system makes a UI expressive and easy to use"
+    - [How it works](https://m3.material.io/styles/motion/overview/how-it-works)
+    - [Specs](https://m3.material.io/styles/motion/overview/specs)
+  - Easing and duration: "Easing and duration create responsive and expressive motion"
+    - [Applying easing and duration](https://m3.material.io/styles/motion/easing-and-duration/applying-easing-and-duration)
+    - [Tokens & specs](https://m3.material.io/styles/motion/easing-and-duration/tokens-specs)
+  - Transitions: "Transitions help guide people as they navigate an app"
+    - [Transition patterns](https://m3.material.io/styles/motion/transitions/transition-patterns)
+    - [Applying transitions](https://m3.material.io/styles/motion/transitions/applying-transitions)
+- Shape: "The M3 shape system includes original shapes, a corner radius scale, and built-in shape morphing"
+  - [Overview & principles](https://m3.material.io/styles/shape/overview-principles)
+  - [Corner radius scale](https://m3.material.io/styles/shape/corner-radius-scale)
+  - [Shape morph](https://m3.material.io/styles/shape/shape-morph)
+- Spacing: "Spacing is the distance around and between component and layout elements"
+  - [Overview](https://m3.material.io/styles/spacing/overview)
+  - [Applying spacing](https://m3.material.io/styles/spacing/applying-spacing)
+  - [Tokens](https://m3.material.io/styles/spacing/tokens)
+- Typography: "Use typography to make content readable and beautiful"
+  - [Overview](https://m3.material.io/styles/typography/overview)
+  - [Fonts](https://m3.material.io/styles/typography/fonts)
+  - [Type scale & tokens](https://m3.material.io/styles/typography/type-scale-tokens)
+  - [Applying type](https://m3.material.io/styles/typography/applying-type)
+  - [Editorial treatments](https://m3.material.io/styles/typography/editorial-treatments)

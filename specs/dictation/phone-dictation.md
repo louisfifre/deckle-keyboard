@@ -132,7 +132,7 @@ Otherwise:
 1. The [listening][listening] ends only on the [gesture][gesture] that stops it: no length of time, no [silence][silence] and no [lock][lock] of the screen ends it.
 2. The [product][product] [transcribes][transcribe] the [voice][voice] [utterance][utterance] by utterance while the [user][user] speaks; a silence ends an utterance, and the listening goes on.
 3. A [hesitation][hesitation] inside a sentence does not end an utterance: the product waits for a longer silence, between two sentences, before it ends one.
-4. The product cuts the voice into utterances the way Deckle cuts it, with the same voice detection. An utterance that goes on without a silence long enough to end it is cut at its quietest moment, so that no utterance holds more than the phone's memory can transcribe at once.
+4. The product always cuts the voice into utterances, the way Deckle cuts it, with the same voice detection; no setting turns the cutting off. An utterance that goes on without a silence long enough to end it is cut at its quietest moment, so that no utterance holds more than the phone's memory can transcribe at once.
 
 ### Nothing of what they said is lost
 
@@ -151,8 +151,8 @@ Each difference holds because the phone is used otherwise than the computer; eve
 
 1. **The screen is locked and the phone is in a pocket.** The listening goes on with the screen locked, and the dictation shows itself in the phone's notifications instead of over the user's windows: on a phone, the notifications are what stays in view over everything, locked screen included.
 2. **The phone can end the product on its own.** It ends applications to save battery or memory, and it can run out of battery or room during hours of speech. Deckle's rule that nothing is lost holds the same way, and the phone meets the case far more often.
-3. **No keyboard shortcut reaches every application.** The single gesture that starts and stops a dictation is one the phone offers from anywhere, locked screen included; which one is under Open.
-4. **The phone holds little memory.** Cutting the voice into utterances, which Deckle does to transcribe while the user speaks, is also what lets the phone transcribe hours of speech: no utterance may outgrow what the phone can transcribe at once.
+3. **The gesture is one the phone offers.** The single gesture that starts and stops a dictation is one the phone offers from anywhere, locked screen included; which one is under Open.
+4. **The phone holds little memory.** Cutting the voice into utterances, which Deckle does to transcribe while the user speaks, is also what lets the phone transcribe hours of speech: no utterance may outgrow what the phone can transcribe at once. So the voice is always cut, and no setting turns the cutting off.
 5. **The microphone is shared with the phone's calls and assistant.** Android gives silence to the dictation while another use holds the microphone; the product says so rather than appear to listen.
 6. **Android changes the sound before handing it over, unless asked not to.** The product asks for the raw sound and makes what the transcription needs itself, because the user wants their own sound, not one the phone has reworked.
 7. **The phone may lack the power to transcribe.** The transcription runs on the phone or on a machine of the user's own, never on an outside service; which one is under Open.

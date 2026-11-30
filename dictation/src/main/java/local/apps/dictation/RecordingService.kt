@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
@@ -94,10 +95,14 @@ class RecordingService : Service() {
 
     private fun record(handle: Long) {
         var failed = false
+        // The raw sound when the device declares it; otherwise the speech source, which Android's
+        // compatibility rules keep free of noise reduction and gain control by default.
+        val raw = getSystemService(AudioManager::class.java)
+            .getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) != null
+        Log.i(TAG, "microphone source: ${if (raw) "UNPROCESSED" else "VOICE_RECOGNITION"}")
         try {
             val recorder = AudioRecord(
-                // The source Android tunes for speech recognition, the use these takes are for.
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                if (raw) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,

@@ -18,7 +18,7 @@ import java.time.format.FormatStyle
 /** One button to start and stop, the state, and the list of takes: a touch plays one back. */
 class MainActivity : Activity() {
 
-    private lateinit var takes: Takes
+    private lateinit var dir: File
     private lateinit var button: Button
     private lateinit var state: TextView
     private lateinit var list: ListView
@@ -28,7 +28,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        takes = Takes(File(filesDir, "takes"))
+        dir = File(filesDir, "takes")
 
         button = Button(this).apply { setOnClickListener { toggle() } }
         state = TextView(this).apply { setPadding(0, 24, 0, 24) }
@@ -83,16 +83,17 @@ class MainActivity : Activity() {
     private fun refresh() {
         val recording = RecordingService.current
         // A take the app stopped writing without closing it (the app was killed) is closed here.
-        takes.repair(recording)
+        Core.repair(dir.path, recording?.path)
         button.setText(if (recording != null) R.string.stop else R.string.start)
         state.setText(if (recording != null) R.string.state_recording else R.string.state_idle)
 
-        shown = takes.list()
+        val found = Core.takes(dir)
+        shown = found.map { it.file }
         val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
-        val lines = shown.map { take ->
-            val s = Wav.durationSeconds(take)
+        val lines = found.map { take ->
+            val s = take.seconds
             val length = "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
-            getString(R.string.take_line, Takes.startOf(take).format(format), length)
+            getString(R.string.take_line, take.start.format(format), length)
         }.ifEmpty { listOf(getString(R.string.no_takes)) }
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, lines)
     }

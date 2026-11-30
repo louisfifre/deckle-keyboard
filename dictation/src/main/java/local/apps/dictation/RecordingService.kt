@@ -17,7 +17,7 @@ import android.os.PowerManager
 import android.util.Log
 import android.widget.Toast
 import java.io.File
-import java.io.FileOutputStream
+import java.io.IOException
 import java.time.LocalDateTime
 
 /**
@@ -31,6 +31,7 @@ class RecordingService : Service() {
         const val ACTION_STOP = "local.apps.dictation.STOP"
         const val TAG = "Dictation"
         private const val CHANNEL = "recording"
+        private const val SAMPLE_RATE = 16_000
 
         /** The take being written, or null when nothing records. */
         @Volatile
@@ -62,10 +63,18 @@ class RecordingService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:recording")
             .apply { acquire() }
 
-        val take = Takes(File(filesDir, "takes")).create(LocalDateTime.now())
+        val now = LocalDateTime.now()
+        val handle = try {
+            Core.start(File(filesDir, "takes").path, now.year, now.monthValue, now.dayOfMonth, now.hour, now.minute, now.second)
+        } catch (e: IOException) {
+            Log.e(TAG, "take not created", e)
+            fail()
+            return START_NOT_STICKY
+        }
+        val take = File(Core.path(handle))
         current = take
         running = true
-        thread = Thread({ record(take) }, "recording").apply { start() }
+        thread = Thread({ record(handle) }, "recording").apply { start() }
         Log.i(TAG, "recording started: ${take.name}")
         onChange?.invoke()
         // Not restarted by Android if killed: the microphone may only start while the app is in front.
@@ -82,43 +91,51 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
-    private fun record(take: File) {
-        val recorder = try {
-            AudioRecord(
+    private fun record(handle: Long) {
+        var failed = false
+        try {
+            val recorder = AudioRecord(
                 // The source Android tunes for speech recognition, the use these takes are for.
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                Wav.SAMPLE_RATE,
+                SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                AudioRecord.getMinBufferSize(Wav.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4,
+                AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4,
             )
+            try {
+                if (recorder.state == AudioRecord.STATE_INITIALIZED) {
+                    // Each read goes straight to the file: if the app dies, all sound read so far is on the phone.
+                    recorder.startRecording()
+                    val buffer = ByteArray(SAMPLE_RATE * 2 / 10) // 0.1 s of 16-bit samples
+                    while (running) {
+                        val n = recorder.read(buffer, 0, buffer.size)
+                        if (n < 0) {
+                            Log.e(TAG, "microphone read failed: $n")
+                            failed = true
+                            break
+                        }
+                        Core.append(handle, buffer, n)
+                    }
+                    recorder.stop()
+                } else {
+                    failed = true
+                }
+            } finally {
+                recorder.release()
+            }
         } catch (e: SecurityException) {
             Log.e(TAG, "microphone refused", e)
-            fail()
-            return
+            failed = true
+        } catch (e: IOException) {
+            Log.e(TAG, "take not written", e)
+            failed = true
         }
-
-        var failed = recorder.state != AudioRecord.STATE_INITIALIZED
-        if (!failed) {
-            // Each read goes straight to the file: if the app dies, all sound read so far is on the phone.
-            FileOutputStream(take).use { out ->
-                out.write(Wav.header(0))
-                recorder.startRecording()
-                val buffer = ByteArray(Wav.SAMPLE_RATE * Wav.BYTES_PER_SAMPLE / 10) // 0.1 s
-                while (running) {
-                    val n = recorder.read(buffer, 0, buffer.size)
-                    if (n < 0) {
-                        Log.e(TAG, "microphone read failed: $n")
-                        failed = true
-                        break
-                    }
-                    out.write(buffer, 0, n)
-                }
-                recorder.stop()
-            }
-            Wav.close(take)
+        try {
+            Core.finish(handle)
+        } catch (e: IOException) {
+            Log.e(TAG, "take not closed", e)
+            failed = true
         }
-        recorder.release()
         if (failed) fail()
     }
 

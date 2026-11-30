@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["takes"]
+members = ["takes", "dictation-android"]
 
 [profile.release]
 strip = true

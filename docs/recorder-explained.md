@@ -180,13 +180,13 @@ L'écran, de haut en bas, dans un `Scaffold` (le cadre de page de Material 3, qu
 
 1. **Un bouton plein** (`Button`), sur toute la largeur : « Commencer », puis « Arrêter ». La documentation de Compose le donne pour l'action principale d'un écran : « High-emphasis buttons. These are for primary actions in an application ». [établi, developer.android.com, page « Button »]
 2. **Une ligne d'état** : « Prêt. » ou « Enregistre. Tu peux verrouiller l'écran. » Elle dit l'état réel : elle lit si le service enregistre.
-3. **L'encart du texte**, une carte à bord (`OutlinedCard`) qui prend toute la place restante. En tête : « Texte » et un bouton texte (`TextButton`) « Tout copier ». Dessous, le texte, qui défile s'il est long.
+3. **L'encart du texte**, une carte à bord (`OutlinedCard`). En tête : « Texte » et un bouton texte (`TextButton`) « Tout copier ». Dessous, le texte. La carte grandit avec lui, et c'est l'espace sous le bouton qui défile, pas l'intérieur de la carte : Material 3 l'interdit sur téléphone, « On a mobile device, cards can't internally scroll, as it could cause two scroll bars to be displayed ». [établi, m3.material.io, Cards › Guidelines] Le bouton « Commencer » reste ainsi toujours à portée.
 
 Aujourd'hui, rien n'écrit de texte. L'encart est vide et le dit : « Aucun texte. La transcription n'est pas encore dans l'app. » Rien de faux n'y est mis. « Tout copier » est désactivé tant qu'il n'y a rien à copier : `enabled = text.isNotEmpty()`. Quand il copie, il passe par le presse-papiers d'Android (`ClipboardManager`). L'app n'affiche aucun message après la copie : depuis Android 13, le téléphone montre lui-même ce qui a été copié, et Google recommande de ne pas doubler ce message. [établi, developer.android.com, guide « Copy and paste »]
 
 Les textes restent dans `res/values/strings.xml`, un seul catalogue, lus par leur clé (`stringResource`).
 
-Les pages de Material 3 sur m3.material.io n'ont pas pu être lues ce soir : elles ne rendent leur texte que dans un navigateur. Les choix ci-dessus reposent sur les pages Compose de developer.android.com (« Button », « Card », « Icon button », « Copy and paste »). Le skill `.agents/skills/material-3/`, écrit en même temps, dit comment ouvrir les pages de m3.material.io. [incertain : l'écran n'a pas été relu contre elles]
+L'écran a été construit à partir des pages Compose de developer.android.com (« Button », « Card », « Icon button », « Copy and paste »), puis relu contre les pages de m3.material.io ouvertes dans un navigateur, comme le dit le skill `.agents/skills/material-3/` : Buttons › Guidelines et Accessibility, All buttons, Cards › Guidelines et Accessibility. Elles confirment le bouton plein pour la seule action principale (« Use a filled button on its own for a single important action »), le bouton texte dans une carte (« Text buttons are often placed within components such as cards ») et les libellés en minuscules sauf la première lettre. Elles ont fait corriger une chose : le défilement à l'intérieur de la carte. Elles ne disent rien sur désactiver ou cacher un bouton qui ne peut pas agir. Les pages Specs (dont la taille des zones de toucher) n'ont pas été lues.
 
 ## Comment l'APK est construit
 
@@ -203,8 +203,8 @@ Ce chemin ne marche que depuis Windows : la tâche nomme le dossier `windows-x86
 - **Sur le PC, par des tests** : les sept tests du cœur passent (`cargo test`). [établi]
 - **Sur un téléphone simulé (émulateur Android 17), le 30 novembre à 22 h, filmé par le script** [établi pour chaque ligne] :
   - l'écran en clair et en sombre : l'encart dit qu'il n'a aucun texte, « Tout copier » est désactivé ;
-  - écran verrouillé, puis veille profonde forcée (Android a répondu « deep idle ») : 26,7 s de son écrites pour 26,71 s écoulées ;
-  - arrêt par le bouton « Arrêter » de la notification : l'en-tête dit la vraie longueur (12,2 s) et le service ne tourne plus ;
+  - écran verrouillé, puis veille profonde forcée (Android a répondu « deep idle ») : 26,8 s de son écrites pour 26,76 s écoulées ;
+  - arrêt par le bouton « Arrêter » de la notification : l'en-tête dit la vraie longueur (12,3 s) et le service ne tourne plus ;
   - arrêt par le bouton de l'app : idem (8,1 s) ;
   - app tuée en pleine dictée après 10 s : le fichier garde 9,9 s de son, en-tête à zéro ; à la réouverture, l'en-tête est réparé, toujours à 48 000 ;
   - chaque fichier est à 48 000 mesures par seconde, la source est `UNPROCESSED`, et le journal n'a aucune erreur.

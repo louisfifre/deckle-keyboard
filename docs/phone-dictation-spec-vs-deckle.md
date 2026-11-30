@@ -32,16 +32,12 @@ Ce que la spec dit de ne pas faire, sous « Limits » : pas de liste des dictati
 
 ## Ce que l'app fait aujourd'hui et que la spec ne veut plus
 
-Rien n'est changé dans le code pour l'instant. C'est du travail à faire plus tard :
+Le 30 novembre au soir, la liste, la réécoute, le son en 16 kHz et le mot « prise » sont partis du code : voir `docs/recorder-explained.md`. Il reste :
 
-1. **Les prises sont gardées.** Chaque prise reste sur le téléphone jusqu'à ce que tu la supprimes à la main. La spec veut que le son soit retiré une fois son texte rendu.
-2. **La liste des prises.** L'écran liste chaque prise, la plus récente en tête. Elle sort.
-3. **La réécoute.** Toucher une prise la joue. Elle sort, avec le lecteur.
-4. **La réparation des prises coupées et la liste dans le cœur Rust** (`repair`, `list`). La réparation sert encore : c'est ce qui permet de retranscrire au démarrage suivant. La liste ne sert plus à l'écran, seulement à retrouver une dictée restée sans texte.
-5. **Le son en 16 kHz demandé à Android.** L'app demande 16 000 mesures par seconde, et Android rééchantillonne. La spec veut le son au nombre de mesures du micro, converti par l’app.
-6. **Le son non protégé.** La spec, comme Deckle, veut le son et le texte gardés protégés, lisibles par toi seul. Aujourd'hui, ce sont des WAV dans le dossier de l'app. [interprétation : le dossier privé d'une app Android n'est lisible que par elle, ce qui couvre peut-être déjà la règle ; à vérifier]
-7. **Le mot « prise ».** Il quitte le glossaire de la spec. Il reste dans le code, dans `docs/recorder-explained.md`, dans `docs/emulator-checks.md` et dans la phrase d'`AGENTS.md` qui dit que l'app « ne perd jamais une prise ».
-8. **Ce qui manque encore**, et qui était déjà du travail à faire : la transcription, le découpage en énoncés, le texte prêt à coller, les derniers mots dans la notification, le geste unique, la réécriture.
+1. **Le son n'est pas encore retiré.** Sans transcription, aucun texte n'est rendu : le fichier de chaque dictée reste dans le dossier privé de l'app, invisible, pour que rien ne soit perdu. Il sera supprimé une fois son texte rendu, quand la transcription existera.
+2. **Le son non protégé.** La spec, comme Deckle, veut le son et le texte gardés protégés, lisibles par toi seul. Aujourd'hui, ce sont des WAV dans le dossier de l'app. [interprétation : le dossier privé d'une app Android n'est lisible que par elle, ce qui couvre peut-être déjà la règle ; à vérifier]
+3. **La phrase d'`AGENTS.md`** qui dit que l'app « ne perd jamais une prise ». Sa nouvelle forme attend ton accord.
+4. **Ce qui manque encore** : la transcription, le découpage en énoncés, le texte prêt à coller, les derniers mots dans la notification, le geste unique, la réécriture.
 
 ## Ce qui reste à trancher
 

@@ -12,19 +12,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -38,11 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.io.File
 
-/** One button that starts and stops a dictation, its state, and the panel of its text with a button that copies it all. */
+/** The frame of the dictation's text, with a button that copies it all, and under it the large round button that starts and stops a dictation. */
 class MainActivity : ComponentActivity() {
 
     // Bumped on each resume and each recording start or stop: the screen reloads when it changes.
@@ -59,6 +64,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun Screen() {
         var refused by remember { mutableStateOf(false) }
@@ -72,12 +78,44 @@ class MainActivity : ComponentActivity() {
         // No transcription exists yet: nothing writes the text, so the panel stays empty.
         val text = ""
 
-        Scaffold { padding ->
+        // Material 3 color roles: surface containers make "hierarchy and nested containers". The page
+        // takes the default container tone, the text frame the lowest one: whiter in light, blacker in dark.
+        Scaffold(containerColor = MaterialTheme.colorScheme.surfaceContainer) { padding ->
             Column(
-                Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Button(
+                // The frame takes the space the button leaves. Its text scrolls inside it: it is a plain
+                // surface, not a card, because a card must not scroll inside on a phone.
+                Surface(
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                ) { Column {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.text_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        // Android 13 and later confirm a copy themselves: the app adds no message of its own.
+                        TextButton(onClick = { copy(text) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
+                    }
+                    Text(
+                        text.ifEmpty { stringResource(R.string.no_text) },
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
+                } }
+                // The state in words, so that it reaches the user with colours and animations off.
+                Text(
+                    stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle),
+                    Modifier.padding(vertical = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                // Extra large filled icon button (136 dp), low on the screen to be in reach of the thumb.
+                // Round with the microphone when it would start; square with the stop sign while it records,
+                // as a selected toggle icon button turns square.
+                FilledIconButton(
                     onClick = {
                         refused = false
                         if (recording) {
@@ -88,23 +126,19 @@ class MainActivity : ComponentActivity() {
                             permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(if (recording) R.string.stop else R.string.start)) }
-                Text(stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle))
-                // Material 3: content inside a card does not scroll on a phone. The card grows with
-                // its text and the space under the button scrolls, so the button stays in reach.
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { OutlinedCard(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.text_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-                        TextButton(onClick = { copy(text) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
-                    }
-                    Text(
-                        text.ifEmpty { stringResource(R.string.no_text) },
-                        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    shapes = IconButtonDefaults.shapes(
+                        shape = if (recording) IconButtonDefaults.extraLargeSquareShape else IconButtonDefaults.extraLargeRoundShape,
+                        pressedShape = IconButtonDefaults.extraLargePressedShape,
+                    ),
+                    modifier = Modifier.padding(bottom = 24.dp).size(IconButtonDefaults.extraLargeContainerSize()),
+                ) {
+                    Icon(
+                        painterResource(if (recording) R.drawable.stop else R.drawable.mic),
+                        // The label says the action the button takes now.
+                        contentDescription = stringResource(if (recording) R.string.stop else R.string.start),
+                        modifier = Modifier.size(IconButtonDefaults.extraLargeIconSize),
                     )
-                } }
+                }
             }
         }
     }

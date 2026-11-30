@@ -3,7 +3,7 @@
     <string name="app_name">Dictée</string>
     <string name="start">Commencer</string>
     <string name="stop">Arrêter</string>
-    <string name="state_idle">Prêt.</string>
+    <string name="state_idle">Touche le micro pour dicter.</string>
     <string name="state_recording">Enregistre. Tu peux verrouiller l\'écran.</string>
     <string name="mic_refused">Sans accès au micro, rien ne peut s\'enregistrer. Autorise-le dans les réglages de l\'app.</string>
     <string name="mic_failed">Le micro n\'a pas pu s\'ouvrir. Le son est gardé jusqu\'à cet instant.</string>

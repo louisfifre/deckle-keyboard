@@ -21,5 +21,5 @@
 
 ## Goals
 
-1. [Speak as long as you want, screen locked, and get back the whole text](dictation/phone-dictation.md)
+1. [Speak as long as you want, screen locked, and get back a well-framed text](dictation/phone-dictation.md)
 2. [Have a text read aloud to you, screen off, wherever it is on the phone](read-aloud/phone-read-aloud.md)

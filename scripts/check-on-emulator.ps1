@@ -37,12 +37,12 @@ try {
     Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
     Adb logcat -c
 
-    # The first node on screen whose text matches.
+    # The first node on screen whose text, or label for a screen reader, matches.
     function Find-Node([string]$pattern) {
         for ($i = 0; $i -lt 5; $i++) {
             Shell 'uiautomator dump /sdcard/ui.xml' | Out-Null
             $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
-            $node = $xml.SelectNodes('//node') | Where-Object { $_.text -match $pattern } | Select-Object -First 1
+            $node = $xml.SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
             if ($node) { return $node }
             Start-Sleep 1
         }
@@ -87,21 +87,34 @@ try {
         $results[$name] = $verdict
     }
 
-    Invoke-Check 'screen-light-and-dark' {
+    # The screen in light and dark, idle and recording; the video shows the button start and stop.
+    function Save-Screen([string]$shot) {
+        Shell "screencap -p /sdcard/$shot.png" | Out-Null
+        Adb pull "/sdcard/$shot.png" "$out\screen-$shot.png" | Out-Null
+        Shell "rm /sdcard/$shot.png" | Out-Null
+    }
+    Invoke-Check 'screen' {
         Open-App
         # The label is a child of the button: the button's state is on the nearest node that acts or refuses to.
         $copy = (Find-Node '^Tout copier$').SelectSingleNode('ancestor-or-self::node[@clickable="true" or @enabled="false"][1]')
         $empty = [bool](Find-Node '^Aucun texte')
-        Shell 'screencap -p /sdcard/light.png' | Out-Null
-        Start-Sleep 2
+        Save-Screen 'light-idle'
+        Tap '^Commencer$'
+        Start-Sleep 3
+        $stopShown = [bool](Find-Node '^Arrêter$')
+        Save-Screen 'light-recording'
         Shell 'cmd uimode night yes' | Out-Null
         Start-Sleep 3
-        Shell 'screencap -p /sdcard/dark.png' | Out-Null
-        Start-Sleep 2
+        Save-Screen 'dark-recording'
+        Tap '^Arrêter$'
+        Start-Sleep 3
+        $startShown = [bool](Find-Node '^Commencer$')
+        Save-Screen 'dark-idle'
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
-        foreach ($shot in 'light', 'dark') { Adb pull "/sdcard/$shot.png" "$out\screen-$shot.png" | Out-Null; Shell "rm /sdcard/$shot.png" | Out-Null }
-        ($empty -and $copy.enabled -eq 'false'), "panel says it holds no text: $empty", "copy button enabled with nothing to copy: $($copy.enabled)"
+        ($empty -and $copy.enabled -eq 'false' -and $stopShown -and $startShown -and -not (Test-Recording)),
+            "panel says it holds no text: $empty", "copy button enabled with nothing to copy: $($copy.enabled)",
+            "button says Arrêter while recording: $stopShown", "button says Commencer once stopped: $startShown"
     }
 
     Invoke-Check 'locked-and-doze' {

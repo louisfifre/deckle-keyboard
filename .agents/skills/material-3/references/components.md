@@ -1,0 +1,89 @@
+---
+description: use when a screen uses a Material 3 component, to find that component's Overview, Specs, Guidelines and Accessibility pages on m3.material.io/components in the site's own order.
+---
+
+# Components, m3.material.io
+
+The tree follows the site's navigation drawer, read on 30 November 2026. A bold name without a link is a group of the drawer, not a page. Each component has four pages, its tabs in the order the site shows them: Overview, Specs, Guidelines, Accessibility. The quoted line is the component's lead on the site's [Components overview](https://m3.material.io/components), written once per component.
+
+- [Components overview](https://m3.material.io/components): "Discover over 30 Material Design UI components and their functions."
+- App bars: "App bars are placed at the top of the screen to help people navigate through a product"
+  - [Overview](https://m3.material.io/components/app-bars/overview) · [Specs](https://m3.material.io/components/app-bars/specs) · [Guidelines](https://m3.material.io/components/app-bars/guidelines) · [Accessibility](https://m3.material.io/components/app-bars/accessibility)
+- Badges: "Badges show notifications, counts, or status information on navigation items and icons"
+  - [Overview](https://m3.material.io/components/badges/overview) · [Specs](https://m3.material.io/components/badges/specs) · [Guidelines](https://m3.material.io/components/badges/guidelines) · [Accessibility](https://m3.material.io/components/badges/accessibility)
+- **Buttons**
+  - [All buttons](https://m3.material.io/components/all-buttons): "When choosing the right button for an action, consider the level of emphasis each button type provides"
+  - Button groups: "Button groups organize buttons and add interactions between them"
+    - [Overview](https://m3.material.io/components/button-groups/overview) · [Specs](https://m3.material.io/components/button-groups/specs) · [Guidelines](https://m3.material.io/components/button-groups/guidelines) · [Accessibility](https://m3.material.io/components/button-groups/accessibility)
+  - Buttons: "Buttons prompt most actions in a UI"
+    - [Overview](https://m3.material.io/components/buttons/overview) · [Specs](https://m3.material.io/components/buttons/specs) · [Guidelines](https://m3.material.io/components/buttons/guidelines) · [Accessibility](https://m3.material.io/components/buttons/accessibility)
+  - Extended FABs: "Extended floating action buttons (extended FABs) help people take primary actions"
+    - [Overview](https://m3.material.io/components/extended-fab/overview) · [Specs](https://m3.material.io/components/extended-fab/specs) · [Guidelines](https://m3.material.io/components/extended-fab/guidelines) · [Accessibility](https://m3.material.io/components/extended-fab/accessibility)
+  - FAB menu: "The floating action button (FAB) menu opens from a FAB to display multiple related actions"
+    - [Overview](https://m3.material.io/components/fab-menu/overview) · [Specs](https://m3.material.io/components/fab-menu/specs) · [Guidelines](https://m3.material.io/components/fab-menu/guidelines) · [Accessibility](https://m3.material.io/components/fab-menu/accessibility)
+  - FABs: "Floating action buttons (FABs) help people take primary actions"
+    - [Overview](https://m3.material.io/components/floating-action-button/overview) · [Specs](https://m3.material.io/components/floating-action-button/specs) · [Guidelines](https://m3.material.io/components/floating-action-button/guidelines) · [Accessibility](https://m3.material.io/components/floating-action-button/accessibility)
+  - Icon buttons: "Icon buttons help people take actions with a single tap"
+    - [Overview](https://m3.material.io/components/icon-buttons/overview) · [Specs](https://m3.material.io/components/icon-buttons/specs) · [Guidelines](https://m3.material.io/components/icon-buttons/guidelines) · [Accessibility](https://m3.material.io/components/icon-buttons/accessibility)
+  - Segmented buttons: "Segmented buttons help people select options, switch views, or sort elements"
+    - [Overview](https://m3.material.io/components/segmented-buttons/overview) · [Specs](https://m3.material.io/components/segmented-buttons/specs) · [Guidelines](https://m3.material.io/components/segmented-buttons/guidelines) · [Accessibility](https://m3.material.io/components/segmented-buttons/accessibility)
+  - Split button: "Split buttons open a menu to give people more options related to an action"
+    - [Overview](https://m3.material.io/components/split-button/overview) · [Specs](https://m3.material.io/components/split-button/specs) · [Guidelines](https://m3.material.io/components/split-button/guidelines) · [Accessibility](https://m3.material.io/components/split-button/accessibility)
+- Cards: "Cards display content and actions about a single subject"
+  - [Overview](https://m3.material.io/components/cards/overview) · [Specs](https://m3.material.io/components/cards/specs) · [Guidelines](https://m3.material.io/components/cards/guidelines) · [Accessibility](https://m3.material.io/components/cards/accessibility)
+- Carousel: "Carousels show a collection of items that can be scrolled on and off the screen"
+  - [Overview](https://m3.material.io/components/carousel/overview) · [Specs](https://m3.material.io/components/carousel/specs) · [Guidelines](https://m3.material.io/components/carousel/guidelines) · [Accessibility](https://m3.material.io/components/carousel/accessibility)
+- Checkbox: "Checkboxes let users select one or more items from a list, or turn an item on or off"
+  - [Overview](https://m3.material.io/components/checkbox/overview) · [Specs](https://m3.material.io/components/checkbox/specs) · [Guidelines](https://m3.material.io/components/checkbox/guidelines) · [Accessibility](https://m3.material.io/components/checkbox/accessibility)
+- Chips: "Chips help people enter information, make selections, filter content, or trigger actions"
+  - [Overview](https://m3.material.io/components/chips/overview) · [Specs](https://m3.material.io/components/chips/specs) · [Guidelines](https://m3.material.io/components/chips/guidelines) · [Accessibility](https://m3.material.io/components/chips/accessibility)
+- **Date & time pickers**
+  - Date pickers: "Date pickers let people select a date, or a range of dates"
+    - [Overview](https://m3.material.io/components/date-pickers/overview) · [Specs](https://m3.material.io/components/date-pickers/specs) · [Guidelines](https://m3.material.io/components/date-pickers/guidelines) · [Accessibility](https://m3.material.io/components/date-pickers/accessibility)
+  - Time pickers: "Time pickers help people select and set a specific time"
+    - [Overview](https://m3.material.io/components/time-pickers/overview) · [Specs](https://m3.material.io/components/time-pickers/specs) · [Guidelines](https://m3.material.io/components/time-pickers/guidelines) · [Accessibility](https://m3.material.io/components/time-pickers/accessibility)
+- Dialogs: "Dialogs provide important prompts in a user flow"
+  - [Overview](https://m3.material.io/components/dialogs/overview) · [Specs](https://m3.material.io/components/dialogs/specs) · [Guidelines](https://m3.material.io/components/dialogs/guidelines) · [Accessibility](https://m3.material.io/components/dialogs/accessibility)
+- Divider: "Dividers are thin lines that group content in lists or other containers"
+  - [Overview](https://m3.material.io/components/divider/overview) · [Specs](https://m3.material.io/components/divider/specs) · [Guidelines](https://m3.material.io/components/divider/guidelines) · [Accessibility](https://m3.material.io/components/divider/accessibility)
+- Lists: "Lists are continuous, vertical indexes of text and images"
+  - [Overview](https://m3.material.io/components/lists/overview) · [Specs](https://m3.material.io/components/lists/specs) · [Guidelines](https://m3.material.io/components/lists/guidelines) · [Accessibility](https://m3.material.io/components/lists/accessibility)
+- **Loading & progress**
+  - Loading indicator: "Loading indicators show the progress of a process for a short wait time"
+    - [Overview](https://m3.material.io/components/loading-indicator/overview) · [Specs](https://m3.material.io/components/loading-indicator/specs) · [Guidelines](https://m3.material.io/components/loading-indicator/guidelines) · [Accessibility](https://m3.material.io/components/loading-indicator/accessibility)
+  - Progress indicators: "Progress indicators show the status of a process in real time"
+    - [Overview](https://m3.material.io/components/progress-indicators/overview) · [Specs](https://m3.material.io/components/progress-indicators/specs) · [Guidelines](https://m3.material.io/components/progress-indicators/guidelines) · [Accessibility](https://m3.material.io/components/progress-indicators/accessibility)
+- Menus: "Menus display a list of choices on a temporary surface"
+  - [Overview](https://m3.material.io/components/menus/overview) · [Specs](https://m3.material.io/components/menus/specs) · [Guidelines](https://m3.material.io/components/menus/guidelines) · [Accessibility](https://m3.material.io/components/menus/accessibility)
+- **Navigation**
+  - Navigation bar: "Navigation bars let people switch between UI views on smaller devices"
+    - [Overview](https://m3.material.io/components/navigation-bar/overview) · [Specs](https://m3.material.io/components/navigation-bar/specs) · [Guidelines](https://m3.material.io/components/navigation-bar/guidelines) · [Accessibility](https://m3.material.io/components/navigation-bar/accessibility)
+  - Navigation drawer: "Navigation drawers let people switch between UI views on larger devices"
+    - [Overview](https://m3.material.io/components/navigation-drawer/overview) · [Specs](https://m3.material.io/components/navigation-drawer/specs) · [Guidelines](https://m3.material.io/components/navigation-drawer/guidelines) · [Accessibility](https://m3.material.io/components/navigation-drawer/accessibility)
+  - Navigation rail: "Navigation rails let people switch between UI views on mid-sized devices"
+    - [Overview](https://m3.material.io/components/navigation-rail/overview) · [Specs](https://m3.material.io/components/navigation-rail/specs) · [Guidelines](https://m3.material.io/components/navigation-rail/guidelines) · [Accessibility](https://m3.material.io/components/navigation-rail/accessibility)
+- Radio button: "Radio buttons let people select one option from a set of options"
+  - [Overview](https://m3.material.io/components/radio-button/overview) · [Specs](https://m3.material.io/components/radio-button/specs) · [Guidelines](https://m3.material.io/components/radio-button/guidelines) · [Accessibility](https://m3.material.io/components/radio-button/accessibility)
+- Scroll fields: "Scroll fields select different units of measurement"
+  - [Overview](https://m3.material.io/components/scroll-fields/overview) · [Specs](https://m3.material.io/components/scroll-fields/specs) · [Guidelines](https://m3.material.io/components/scroll-fields/guidelines) · [Accessibility](https://m3.material.io/components/scroll-fields/accessibility)
+- Search: "Search lets people enter a keyword or phrase to get relevant information"
+  - [Overview](https://m3.material.io/components/search/overview) · [Specs](https://m3.material.io/components/search/specs) · [Guidelines](https://m3.material.io/components/search/guidelines) · [Accessibility](https://m3.material.io/components/search/accessibility)
+- **Sheets**
+  - Bottom sheets: "Bottom sheets show secondary content anchored to the bottom of the screen"
+    - [Overview](https://m3.material.io/components/bottom-sheets/overview) · [Specs](https://m3.material.io/components/bottom-sheets/specs) · [Guidelines](https://m3.material.io/components/bottom-sheets/guidelines) · [Accessibility](https://m3.material.io/components/bottom-sheets/accessibility)
+  - Side sheets: "Side sheets show secondary content anchored to the side of the screen"
+    - [Overview](https://m3.material.io/components/side-sheets/overview) · [Specs](https://m3.material.io/components/side-sheets/specs) · [Guidelines](https://m3.material.io/components/side-sheets/guidelines) · [Accessibility](https://m3.material.io/components/side-sheets/accessibility)
+- Sliders: "Sliders allow users to make selections from a range of values"
+  - [Overview](https://m3.material.io/components/sliders/overview) · [Specs](https://m3.material.io/components/sliders/specs) · [Guidelines](https://m3.material.io/components/sliders/guidelines) · [Accessibility](https://m3.material.io/components/sliders/accessibility)
+- Snackbar: "Snackbars show short updates about app processes at the bottom of the screen"
+  - [Overview](https://m3.material.io/components/snackbar/overview) · [Specs](https://m3.material.io/components/snackbar/specs) · [Guidelines](https://m3.material.io/components/snackbar/guidelines) · [Accessibility](https://m3.material.io/components/snackbar/accessibility)
+- Switch: "Switches toggle the selection of an item on and off"
+  - [Overview](https://m3.material.io/components/switch/overview) · [Specs](https://m3.material.io/components/switch/specs) · [Guidelines](https://m3.material.io/components/switch/guidelines) · [Accessibility](https://m3.material.io/components/switch/accessibility)
+- Tabs: "Tabs organize content across different screens and views"
+  - [Overview](https://m3.material.io/components/tabs/overview) · [Specs](https://m3.material.io/components/tabs/specs) · [Guidelines](https://m3.material.io/components/tabs/guidelines) · [Accessibility](https://m3.material.io/components/tabs/accessibility)
+- Text fields: "Text fields let users enter text into a UI"
+  - [Overview](https://m3.material.io/components/text-fields/overview) · [Specs](https://m3.material.io/components/text-fields/specs) · [Guidelines](https://m3.material.io/components/text-fields/guidelines) · [Accessibility](https://m3.material.io/components/text-fields/accessibility)
+- Toolbars: "Toolbars display frequently used actions relevant to the current page"
+  - [Overview](https://m3.material.io/components/toolbars/overview) · [Specs](https://m3.material.io/components/toolbars/specs) · [Guidelines](https://m3.material.io/components/toolbars/guidelines) · [Accessibility](https://m3.material.io/components/toolbars/accessibility)
+- Tooltips: "Tooltips display brief labels or messages"
+  - [Overview](https://m3.material.io/components/tooltips/overview) · [Specs](https://m3.material.io/components/tooltips/specs) · [Guidelines](https://m3.material.io/components/tooltips/guidelines) · [Accessibility](https://m3.material.io/components/tooltips/accessibility)

@@ -1,5 +1,6 @@
 .gradle/
 build/
+rust/target/
 .idea/
 .kotlin/
 local.properties

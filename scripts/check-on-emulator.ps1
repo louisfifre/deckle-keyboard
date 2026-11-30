@@ -34,31 +34,38 @@ while ((Shell 'getprop sys.boot_completed').Trim() -ne '1') { Start-Sleep 2 }
 
 try {
     Adb install -r -g "$root\dictation\build\outputs\apk\debug\dictation-debug.apk" | Out-Null
-    Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0' | Out-Null
+    Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
     Adb logcat -c
 
-    # The centre of the first node on screen whose text matches, as "x y".
-    function Find-Text([string]$pattern) {
+    # The first node on screen whose text matches.
+    function Find-Node([string]$pattern) {
         for ($i = 0; $i -lt 5; $i++) {
             Shell 'uiautomator dump /sdcard/ui.xml' | Out-Null
             $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
             $node = $xml.SelectNodes('//node') | Where-Object { $_.text -match $pattern } | Select-Object -First 1
-            if ($node -and $node.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
-                return "$(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)"
-            }
+            if ($node) { return $node }
             Start-Sleep 1
         }
         throw "nothing on screen matches '$pattern'"
     }
+    # The centre of that node, as "x y".
+    function Find-Text([string]$pattern) {
+        $null = (Find-Node $pattern).bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
+        "$(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)"
+    }
     function Tap([string]$pattern) { Shell "input tap $(Find-Text $pattern)" | Out-Null }
     function Open-App { Shell "am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
 
-    # The newest take: its name, its seconds of sound by file size, and its seconds by header.
-    function Get-Take {
-        $name = (Shell "run-as $pkg ls -t files/takes").Split("`n")[0].Trim()
-        $size = [long](Shell "run-as $pkg stat -c %s files/takes/$name")
-        $data = [long]((Shell "run-as $pkg od -An -tu4 -j40 -N4 files/takes/$name").Trim())
-        [pscustomobject]@{ Name = $name; FileSeconds = [math]::Round(($size - 44) / 32000, 2); HeaderSeconds = [math]::Round($data / 32000, 2) }
+    # The newest dictation's file: its name, its rate, its seconds of sound by file size, and its seconds by header.
+    function Get-Dictation {
+        $name = (Shell "run-as $pkg ls -t files/dictations").Split("`n")[0].Trim()
+        $size = [long](Shell "run-as $pkg stat -c %s files/dictations/$name")
+        $rate, $bytesPerSecond = (Shell "run-as $pkg od -An -tu4 -j24 -N8 files/dictations/$name").Trim() -split '\s+' | ForEach-Object { [long]$_ }
+        $data = [long]((Shell "run-as $pkg od -An -tu4 -j40 -N4 files/dictations/$name").Trim())
+        [pscustomobject]@{
+            Name = $name; Rate = $rate
+            FileSeconds = [math]::Round(($size - 44) / $bytesPerSecond, 2); HeaderSeconds = [math]::Round($data / $bytesPerSecond, 2)
+        }
     }
     function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match 'ServiceRecord' }
 
@@ -80,6 +87,23 @@ try {
         $results[$name] = $verdict
     }
 
+    Invoke-Check 'screen-light-and-dark' {
+        Open-App
+        # The label is a child of the button: the button's state is on the nearest node that acts or refuses to.
+        $copy = (Find-Node '^Tout copier$').SelectSingleNode('ancestor-or-self::node[@clickable="true" or @enabled="false"][1]')
+        $empty = [bool](Find-Node '^Aucun texte')
+        Shell 'screencap -p /sdcard/light.png' | Out-Null
+        Start-Sleep 2
+        Shell 'cmd uimode night yes' | Out-Null
+        Start-Sleep 3
+        Shell 'screencap -p /sdcard/dark.png' | Out-Null
+        Start-Sleep 2
+        Shell 'cmd uimode night no' | Out-Null
+        Start-Sleep 2
+        foreach ($shot in 'light', 'dark') { Adb pull "/sdcard/$shot.png" "$out\screen-$shot.png" | Out-Null; Shell "rm /sdcard/$shot.png" | Out-Null }
+        ($empty -and $copy.enabled -eq 'false'), "panel says it holds no text: $empty", "copy button enabled with nothing to copy: $($copy.enabled)"
+    }
+
     Invoke-Check 'locked-and-doze' {
         Open-App
         Tap '^Commencer$'; $start = Get-Date
@@ -92,9 +116,10 @@ try {
         Start-Sleep 2
         Tap '^Arrêter$'; $elapsed = ((Get-Date) - $start).TotalSeconds
         Start-Sleep 1
-        $take = Get-Take
-        $ok = ($state.Trim() -eq 'IDLE') -and ($take.HeaderSeconds -gt $elapsed - 1.5) -and ($take.HeaderSeconds -le $elapsed + 0.5)
-        $ok, "doze: $($idle.Trim()) / deep state after 20 s: $($state.Trim())", "take $($take.Name): $($take.HeaderSeconds) s written for $([math]::Round($elapsed, 2)) s between the two taps"
+        $dictation = Get-Dictation
+        $ok = ($state.Trim() -eq 'IDLE') -and ($dictation.HeaderSeconds -gt $elapsed - 1.5) -and ($dictation.HeaderSeconds -le $elapsed + 0.5)
+        $ok, "doze: $($idle.Trim()) / deep state after 20 s: $($state.Trim())",
+            "$($dictation.Name) at $($dictation.Rate) Hz: $($dictation.HeaderSeconds) s written for $([math]::Round($elapsed, 2)) s between the two taps"
     }
 
     Invoke-Check 'stop-from-notification' {
@@ -106,9 +131,9 @@ try {
         Tap '^(Arrêter|ARRÊTER)$'
         Start-Sleep 2
         Shell 'cmd statusbar collapse' | Out-Null
-        $take = Get-Take; $running = Test-Recording
-        ($take.HeaderSeconds -eq $take.FileSeconds -and $take.HeaderSeconds -gt 7 -and -not $running),
-            "take $($take.Name): header $($take.HeaderSeconds) s, file $($take.FileSeconds) s", "service still running: $running"
+        $dictation = Get-Dictation; $running = Test-Recording
+        ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 7 -and -not $running),
+            "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
     }
 
     Invoke-Check 'stop-from-app' {
@@ -117,35 +142,23 @@ try {
         Start-Sleep 6
         Tap '^Arrêter$'
         Start-Sleep 2
-        $take = Get-Take; $running = Test-Recording
-        ($take.HeaderSeconds -eq $take.FileSeconds -and $take.HeaderSeconds -gt 5 -and -not $running),
-            "take $($take.Name): header $($take.HeaderSeconds) s, file $($take.FileSeconds) s", "service still running: $running"
+        $dictation = Get-Dictation; $running = Test-Recording
+        ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 5 -and -not $running),
+            "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
     }
 
-    Invoke-Check 'killed-mid-take' {
+    Invoke-Check 'killed-mid-dictation' {
         Open-App
         Tap '^Commencer$'
         Start-Sleep 10
         Shell "am force-stop $pkg" | Out-Null
         Start-Sleep 1
-        $killed = Get-Take
+        $killed = Get-Dictation
         Open-App
-        $repaired = Get-Take
-        ($killed.HeaderSeconds -eq 0 -and $killed.FileSeconds -gt 9 -and $repaired.HeaderSeconds -eq $killed.FileSeconds),
-            "after the kill: $($killed.Name) holds $($killed.FileSeconds) s of sound, header says $($killed.HeaderSeconds) s",
-            "after reopening: header says $($repaired.HeaderSeconds) s"
-    }
-
-    Invoke-Check 'playback' {
-        Open-App
-        $uid = ((Shell "cmd package list packages -U $pkg") -replace '.*uid:', '').Trim()
-        Tap ' · [0-9]+(:[0-9]{2}){2}$'
-        Start-Sleep 3
-        $playing = (Shell 'dumpsys audio') -split "`n" | Where-Object { $_ -match "u/pid:$uid/" -and $_ -match 'state:started' }
-        Tap ' · [0-9]+(:[0-9]{2}){2}$'
-        Start-Sleep 1
-        $after = (Shell 'dumpsys audio') -split "`n" | Where-Object { $_ -match "u/pid:$uid/" -and $_ -match 'state:started' }
-        ([bool]$playing -and -not $after), "player started after the first touch: $([bool]$playing)", "player still started after the second touch: $([bool]$after)"
+        $repaired = Get-Dictation
+        ($killed.HeaderSeconds -eq 0 -and $killed.FileSeconds -gt 9 -and $repaired.HeaderSeconds -eq $killed.FileSeconds -and $repaired.Rate -eq $killed.Rate),
+            "after the kill: $($killed.Name) holds $($killed.FileSeconds) s of sound at $($killed.Rate) Hz, header says $($killed.HeaderSeconds) s",
+            "after reopening: header says $($repaired.HeaderSeconds) s at $($repaired.Rate) Hz"
     }
 
     Adb logcat -d -s Dictation AndroidRuntime:E | Set-Content "$out\logcat.txt"

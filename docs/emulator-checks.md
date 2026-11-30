@@ -18,11 +18,11 @@ Ce qu'il faut sur la machine : l'atelier de `docs/workshop-setup.md`, émulateur
 
 ## Ce qu'elle laisse
 
-Un dossier `checks/<date et heure>/`, que git ignore. Pour chaque vérification, deux fichiers côte à côte : `<nom>.mp4`, la vidéo de l'écran (540 × 1200, moins d'un mégaoctet), et `<nom>.txt`, le résultat (`PASS` ou `FAIL`) et les mesures. `screen-light.png` et `screen-dark.png` sont l'écran de l'app en clair et en sombre. `logcat.txt` garde le journal de l'app : la source du micro choisie et le nombre de mesures par seconde qu'il donne. Les vidéos n'ont pas de son : l'émulateur n'en a pas.
+Un dossier `checks/<date et heure>/`, que git ignore. Pour chaque vérification, deux fichiers côte à côte : `<nom>.mp4`, la vidéo de l'écran (540 × 1200, moins d'un mégaoctet), et `<nom>.txt`, le résultat (`PASS` ou `FAIL`) et les mesures. `screen-light-idle.png`, `screen-light-recording.png`, `screen-dark-idle.png` et `screen-dark-recording.png` sont l'écran de l'app en clair et en sombre, au repos et pendant la dictée. `logcat.txt` garde le journal de l'app : la source du micro choisie et le nombre de mesures par seconde qu'il donne. Les vidéos n'ont pas de son : l'émulateur n'en a pas.
 
 | Nom | Ce qui est fait | Ce qui est vérifié |
 | --- | --- | --- |
-| `screen-light-and-dark` | ouvrir l'app en clair, passer le téléphone en sombre, revenir en clair | l'encart dit qu'il n'a aucun texte, et « Tout copier » est désactivé quand il n'y a rien à copier |
+| `screen` | ouvrir l'app en clair, toucher le micro, passer le téléphone en sombre, toucher stop, revenir en clair | le cadre dit qu'il n'a aucun texte, « Tout copier » est désactivé quand il n'y a rien à copier, le bouton s'appelle « Arrêter » pendant la dictée et « Commencer » après, et le service ne tourne plus |
 | `locked-and-doze` | Commencer, verrouiller l'écran, forcer la veille profonde (Doze) 20 s, déverrouiller, Arrêter | la veille est bien profonde (`IDLE`), et le fichier de la dictée a autant de son que de temps écoulé entre les deux touches |
 | `stop-from-notification` | Commencer, 8 s, Arrêter dans la notification | l'en-tête du fichier dit sa vraie longueur, et le service ne tourne plus |
 | `stop-from-app` | Commencer, 6 s, Arrêter dans l'app | idem |
@@ -36,6 +36,6 @@ Le script finit par la liste des résultats et des vidéos ; il rend le code 1 s
 
 ## Comment il pilote l'app
 
-Il ne connaît pas les coordonnées des boutons : il demande à Android la description de l'écran (`uiautomator dump`) et touche le centre du texte cherché (« Commencer », « Arrêter »). Si un texte de l'app change dans `strings.xml`, le script doit changer avec lui.
+Il ne connaît pas les coordonnées des boutons : il demande à Android la description de l'écran (`uiautomator dump`) et touche le centre de l'élément dont le texte, ou le nom lu par le lecteur d'écran, est celui cherché : le gros bouton n'a pas de texte, seulement son nom, « Commencer » ou « Arrêter ». Si un texte de l'app change dans `strings.xml`, le script doit changer avec lui.
 
 Il lit les fichiers des dictées dans le dossier privé de l'app (`files/dictations`) par `run-as`, qui marche sur une app de débogage : la taille du fichier donne le son écrit, l'en-tête donne la longueur déclarée et le nombre de mesures par seconde.

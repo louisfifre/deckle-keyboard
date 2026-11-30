@@ -27,7 +27,7 @@ Le fichier à installer est `dictation\build\outputs\apk\debug\dictation-debug.a
 
 ## Au premier lancement
 
-1. Ouvre « Dictée ». Touche « Commencer ».
+1. Ouvre « Dictée ». Touche le gros bouton rond au micro, en bas.
 2. Android demande l'accès au micro : choisis « Pendant l'utilisation de l'appli ». Il demande les notifications : accepte, c'est là que se trouve le bouton « Arrêter ».
 
 ## Ce qu'il faut essayer, parce que seul ton téléphone peut le montrer

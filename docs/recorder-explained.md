@@ -1,6 +1,6 @@
 # L'enregistreur : un cœur Rust et une coque Kotlin
 
-Le 30 novembre, tu as demandé une app « native, vraiment native », avec le plus possible du cœur en Rust, bien séparé de chaque système. Sur Android, l'écran est en Kotlin avec Material 3 ; sur Windows, il serait en WinUI. Le soir, tu as demandé de virer tout ce qui est en trop : « je commence à transcrire et il y a un petit encart, là, texte, avec un petit bouton pour copier tout ». L'app fait donc ceci, et rien de plus : un bouton commence et arrête une **dictée** ; le son est écrit sur le téléphone au fil de ta parole, écran verrouillé ; rien n'est perdu si l'app meurt ; un encart montrera le texte, avec un bouton qui le copie tout. Il n'y a plus de liste, plus de réécoute, et le son n'est pas un objet que tu gardes.
+Le 30 novembre, tu as demandé une app « native, vraiment native », avec le plus possible du cœur en Rust, bien séparé de chaque système. Sur Android, l'écran est en Kotlin avec Material 3 ; sur Windows, il serait en WinUI. Le soir, tu as demandé de virer tout ce qui est en trop : « je commence à transcrire et il y a un petit encart, là, texte, avec un petit bouton pour copier tout ». L'app fait donc ceci, et rien de plus : un gros bouton rond, au micro, commence et arrête une **dictée** ; le son est écrit sur le téléphone au fil de ta parole, écran verrouillé ; rien n'est perdu si l'app meurt ; un cadre, au-dessus, montrera le texte, avec un bouton qui le copie tout. Il n'y a plus de liste, plus de réécoute, et le son n'est pas un objet que tu gardes.
 
 Le mot « prise » est parti. Une **dictée**, comme dans le glossaire de Deckle, c'est ce que tu dis entre le geste qui la commence et celui qui l'arrête, et le texte qu'elle rend.
 
@@ -176,17 +176,33 @@ MaterialExpressiveTheme(
 
 `MaterialExpressiveTheme` est le thème de la dernière version de Material 3 (« Expressive », dans `material3` 1.5.0). On lui donne les couleurs dynamiques du téléphone, claires ou sombres selon son réglage. Aucune couleur n'est choisie par nous.
 
+Le 30 novembre au soir, tu as jugé le premier écran mauvais, et tu l'as décrit : « c'est un gros bouton avec un micro dessus […] un tiers presque, au milieu, gros, rond », en bas ; au-dessus, un cadre qui prend le reste ; le cadre « plus noir ou plus blanc » que le fond, « pas plus gris ». L'écran est refait ainsi, à partir des pages de m3.material.io lues dans un navigateur.
+
 L'écran, de haut en bas, dans un `Scaffold` (le cadre de page de Material 3, qui laisse la place des barres du système) :
 
-1. **Un bouton plein** (`Button`), sur toute la largeur : « Commencer », puis « Arrêter ». La documentation de Compose le donne pour l'action principale d'un écran : « High-emphasis buttons. These are for primary actions in an application ». [établi, developer.android.com, page « Button »]
-2. **Une ligne d'état** : « Prêt. » ou « Enregistre. Tu peux verrouiller l'écran. » Elle dit l'état réel : elle lit si le service enregistre.
-3. **L'encart du texte**, une carte à bord (`OutlinedCard`). En tête : « Texte » et un bouton texte (`TextButton`) « Tout copier ». Dessous, le texte. La carte grandit avec lui, et c'est l'espace sous le bouton qui défile, pas l'intérieur de la carte : Material 3 l'interdit sur téléphone, « On a mobile device, cards can't internally scroll, as it could cause two scroll bars to be displayed ». [établi, m3.material.io, Cards › Guidelines] Le bouton « Commencer » reste ainsi toujours à portée.
+1. **Le cadre du texte**, qui prend toute la place que le bouton laisse. En tête : « Texte » et un bouton texte (`TextButton`) « Tout copier ». Dessous, le texte, en style `bodyLarge` : « Body styles are used for longer passages of text in your app ». [établi, m3.material.io, Typography › Applying type]
+2. **Une ligne d'état** : « Touche le micro pour dicter. » ou « Enregistre. Tu peux verrouiller l'écran. » Elle lit si le service enregistre, donc elle dit l'état réel, en mots : il se lit sans les couleurs et sans les animations, comme le veut la spec.
+3. **Le gros bouton rond au micro**, centré en bas.
 
-Aujourd'hui, rien n'écrit de texte. L'encart est vide et le dit : « Aucun texte. La transcription n'est pas encore dans l'app. » Rien de faux n'y est mis. « Tout copier » est désactivé tant qu'il n'y a rien à copier : `enabled = text.isNotEmpty()`. Quand il copie, il passe par le presse-papiers d'Android (`ClipboardManager`). L'app n'affiche aucun message après la copie : depuis Android 13, le téléphone montre lui-même ce qui a été copié, et Google recommande de ne pas doubler ce message. [établi, developer.android.com, guide « Copy and paste »]
+**Les couleurs du cadre et du fond.** Tu pensais que Material l'avait prévu : c'est le cas. La page des rôles de couleur donne cinq « surface containers », du plus bas au plus haut, et dit qu'ils servent à « creating hierarchy and nested containers ». [établi, m3.material.io, Color › Color roles] Le fond de l'app prend le rôle par défaut, `surfaceContainer` (« Default container color »), un gris. Le cadre prend le plus bas, `surfaceContainerLowest` : blanc en clair, presque noir en sombre. Le cadre va donc à l'extrême dans les deux thèmes, et le fond reste gris. Le texte prend `onSurface`, fait pour « any surface or surface container color ». Ce sont des rôles : les couleurs dynamiques du téléphone les remplissent, aucune couleur n'est inventée.
+
+**Pourquoi le cadre n'est pas une carte.** Il prend une hauteur fixe, le reste de l'écran, donc un long texte doit défiler dedans. Material 3 l'interdit à une carte sur téléphone : « On a mobile device, cards can't internally scroll, as it could cause two scroll bars to be displayed ». [établi, m3.material.io, Cards › Guidelines] Le cadre est donc une simple `Surface`, la brique de base de Material, à coins `large`, et c'est son texte qui défile.
+
+**Pourquoi le bouton est un bouton-icône, et pas un FAB.** Le FAB (le bouton flottant de l'action principale) ne fait au plus que 96 dp, et Material le met d'habitude en bas à droite : « In compact and medium breakpoints, the best place for the FAB is typically the lower right corner of a screen », avec « a medium FAB for mobile layouts ». [établi, m3.material.io, FAB › Guidelines] Tu voulais un tiers de l'écran, au milieu. Le bouton-icône d'Expressive a une taille « Extra large - 136dp » ; sur un téléphone de 412 dp de large, c'est un tiers. [établi, m3.material.io, Icon buttons › Guidelines] Il est plein (`FilledIconButton`), car « use the filled style for visual impact and key actions that require high emphasis ». La même page prend presque ton cas pour exemple : « The main action should be the most visually prominent, whether through color or size, like starting and stopping a timer ».
+
+**Pourquoi en bas.** C'est l'exemple de Material lui-même. La page « Applying M3 Expressive » montre Aura, une app de respiration à une seule action : « The button's large size and low placement makes it easy to reach when holding a phone », et « The rounded button form reinforces it as a distinct, touchable control ». [établi, m3.material.io, Usability › Applying M3 Expressive] La page des écrans compacts dit aussi de mettre ce qu'on touche « near the bottom of a compact window so they're easy to reach », avec des marges de 16 dp. [établi, m3.material.io, Breakpoints › Compact]
+
+**Comment le bouton dit son état.** Au repos, il est rond avec le micro. Pendant la dictée, il devient carré, aux coins arrondis, avec le signe stop. Le carré vient des boutons-icônes à bascule de Material : « toggle icon buttons also change the resting shape from round (unselected) to square (selected) ». [établi, m3.material.io, Icon buttons › Specs] C'est une interprétation : notre bouton n'est pas une bascule au sens de Material, mais il en a les deux états. L'état passe donc par trois choses à la fois : la forme, l'icône et la ligne d'état ; la couleur seule ne porte rien. Pour un lecteur d'écran, son nom dit l'action qu'il fera : « Commencer » ou « Arrêter », comme le demande la page d'accessibilité : « The accessibility label for icon buttons describes the action the button is executing ». [établi, m3.material.io, Icon buttons › Accessibility] Il fait 136 dp, bien plus que les 48 dp minimum de zone de toucher.
+
+**L'icône du micro.** Elle est un seul fichier de l'app, `res/drawable/mic.xml`, le tracé de l'icône « mic » de Material, et `stop.xml` pour le stop. Pas de bibliothèque d'icônes en plus pour deux dessins. L'exemple de Google Jetchat (`compose-samples`) fait de même : son bouton micro dessine `R.drawable.ic_mic`.
+
+**Rien à gauche ni à droite du bouton.** Tu y voyais peut-être des options. Aujourd'hui, l'app n'a aucun réglage réel : y mettre un bouton serait mettre un bouton qui ne fait rien. La place reste libre pour le jour où un réglage existe.
+
+Aujourd'hui, rien n'écrit de texte. Le cadre est vide et le dit : « Aucun texte. La transcription n'est pas encore dans l'app. » Rien de faux n'y est mis. « Tout copier » est désactivé tant qu'il n'y a rien à copier : `enabled = text.isNotEmpty()`. Quand il copie, il passe par le presse-papiers d'Android (`ClipboardManager`). L'app n'affiche aucun message après la copie : depuis Android 13, le téléphone montre lui-même ce qui a été copié, et Google recommande de ne pas doubler ce message. [établi, developer.android.com, guide « Copy and paste »]
 
 Les textes restent dans `res/values/strings.xml`, un seul catalogue, lus par leur clé (`stringResource`).
 
-L'écran a été construit à partir des pages Compose de developer.android.com (« Button », « Card », « Icon button », « Copy and paste »), puis relu contre les pages de m3.material.io ouvertes dans un navigateur, comme le dit le skill `.agents/skills/material-3/` : Buttons › Guidelines et Accessibility, All buttons, Cards › Guidelines et Accessibility. Elles confirment le bouton plein pour la seule action principale (« Use a filled button on its own for a single important action »), le bouton texte dans une carte (« Text buttons are often placed within components such as cards ») et les libellés en minuscules sauf la première lettre. Elles ont fait corriger une chose : le défilement à l'intérieur de la carte. Elles ne disent rien sur désactiver ou cacher un bouton qui ne peut pas agir. Les pages Specs (dont la taille des zones de toucher) n'ont pas été lues.
+Pages lues dans le navigateur le 30 novembre : Color › Color roles ; FAB › Overview et Guidelines ; Icon buttons › Specs, Guidelines et Accessibility ; Layout › Scaffold › Panes ; Breakpoints › Compact ; Usability › Applying M3 Expressive ; Typography › Applying type. Non lues : la page des formes (le choix des coins `large` du cadre n'y a pas été vérifié) et la page des contrastes de couleur.
 
 ## Comment l'APK est construit
 
@@ -201,15 +217,16 @@ Ce chemin ne marche que depuis Windows : la tâche nomme le dossier `windows-x86
 ## Ce qui a été vérifié, et où
 
 - **Sur le PC, par des tests** : les sept tests du cœur passent (`cargo test`). [établi]
-- **Sur un téléphone simulé (émulateur Android 17), le 30 novembre à 22 h, filmé par le script** [établi pour chaque ligne] :
-  - l'écran en clair et en sombre : l'encart dit qu'il n'a aucun texte, « Tout copier » est désactivé ;
-  - écran verrouillé, puis veille profonde forcée (Android a répondu « deep idle ») : 26,8 s de son écrites pour 26,76 s écoulées ;
+- **Sur un téléphone simulé (émulateur Android 17), le 30 novembre à 22 h 30, filmé par le script** [établi pour chaque ligne] :
+  - l'écran en clair et en sombre, au repos et pendant la dictée : le cadre dit qu'il n'a aucun texte, « Tout copier » est désactivé, le bouton s'appelle « Arrêter » pendant la dictée et « Commencer » après ;
+  - écran verrouillé, puis veille profonde forcée (Android a répondu « deep idle ») : 27 s de son écrites pour 27,05 s écoulées ;
   - arrêt par le bouton « Arrêter » de la notification : l'en-tête dit la vraie longueur (12,3 s) et le service ne tourne plus ;
   - arrêt par le bouton de l'app : idem (8,1 s) ;
   - app tuée en pleine dictée après 10 s : le fichier garde 9,9 s de son, en-tête à zéro ; à la réouverture, l'en-tête est réparé, toujours à 48 000 ;
   - chaque fichier est à 48 000 mesures par seconde, la source est `UNPROCESSED`, et le journal n'a aucune erreur.
   Pour les refaire : `docs/emulator-checks.md`.
-- **Jamais vu** : la copie d'un vrai texte (il n'y en a pas encore), et les vidéos n'ont pas été regardées image par image ; seules les deux captures d'écran l'ont été.
+- **Vu à l'œil** : les quatre captures de l'écran, en grand, et la vidéo `screen.mp4` image par image, une par seconde : le bouton passe du rond au micro au carré au stop, puis revient.
+- **Jamais vu** : la copie d'un vrai texte (il n'y en a pas encore), un long texte qui défile dans le cadre, le bouton pressé (sa forme change sous le doigt), et les autres vidéos image par image.
 - **Ce que seul ton téléphone peut montrer** : une vraie dictée de trois heures, le vrai micro et sa fréquence, la façon dont ton téléphone traite la batterie, les couleurs que ton téléphone donne à l'app. L'émulateur a tourné son coupé (`-no-audio`), sans le micro du PC : il a enregistré du silence. [incertain jusqu'à un essai sur ton téléphone]
 
 ## Les versions choisies

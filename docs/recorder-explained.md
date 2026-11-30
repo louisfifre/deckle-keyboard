@@ -34,6 +34,35 @@ Deux voies existaient : lire le micro en Rust, par AAudio (l'interface son du ND
 2. **Le micro est propre à chaque système.** Sur Windows, il se lirait par WASAPI, pas par AAudio. Mettre AAudio dans le cœur l'attacherait à Android ; le laisser dehors garde le cœur commun.
 3. **Le prix est petit.** Chaque dixième de seconde (3 200 octets) traverse le pont une fois, soit dix appels par seconde. [interprétation : négligeable pour le processeur ; non mesuré]
 
+### Le son brut du micro
+
+Le 30 novembre, tu as demandé le son brut : « on travaille nous-mêmes le brut ». Une app ne lit pas le micro directement. Elle demande à Android une **source** : un profil qui dit quel traitement Android applique au son avant de le rendre.
+
+```kotlin
+val raw = getSystemService(AudioManager::class.java)
+    .getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) != null
+```
+
+Cette ligne demande au téléphone s'il déclare la source `UNPROCESSED` (« non traité »). La documentation la décrit ainsi : « tuned for unprocessed (raw) sound if available, behaves like DEFAULT otherwise ». [établi, developer.android.com, référence de `MediaRecorder.AudioSource`] Un téléphone qui ne la déclare pas répond `null`. [établi par les règles de compatibilité d'Android, le CDD ; lu par résumé, pas mot à mot]
+
+```kotlin
+if (raw) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION
+```
+
+Si le téléphone la déclare, l'app la prend. Sinon, l'app garde `VOICE_RECOGNITION`, la source d'avant. Pourquoi pas `UNPROCESSED` quand même : sur un téléphone qui ne la déclare pas, Android la remplace par `DEFAULT`, la source ordinaire, qui peut porter des traitements. `VOICE_RECOGNITION`, elle, doit avoir par défaut la réduction de bruit et le réglage automatique du volume coupés. [établi par le CDD, section 5.4.2 ; lu par résumé] C'est donc la source la plus proche du brut qu'un tel téléphone promet.
+
+Le journal de l'app dit quelle source a servi : `microphone source: UNPROCESSED` ou `VOICE_RECOGNITION`. L'émulateur déclare `UNPROCESSED` [établi, vu au journal le 30 novembre] : le repli n'a donc pas encore tourné.
+
+**Ce que « brut » veut dire sur Android.** Un téléphone qui déclare `UNPROCESSED` promet, par le CDD (section 5.11), un son sans traitement : ni réduction de bruit, ni réglage automatique du volume, ni annulation d'écho, ni filtre ; seul un gain fixe est permis, avec une réponse en fréquence assez plate. [établi pour le principe ; les chiffres exacts lus par résumé, pas mot à mot]
+
+**Ce qui reste entre l'app et le matériel**, même avec `UNPROCESSED` :
+
+1. **Le micro et son préampli.** La forme du micro, son boîtier et le gain analogique sont du matériel : aucun logiciel ne les retire.
+2. **Le pilote du fabricant** (la HAL audio). C'est lui qui tient la promesse « non traité ». Android ne la vérifie pas sur ton téléphone ; il fait confiance au fabricant, que les tests de compatibilité de Google contrôlent. [interprétation]
+3. **Le choix du micro.** Un téléphone a deux ou trois micros. Le pilote choisit lequel, ou lesquels, donnent le son mono que l'app demande. [interprétation]
+4. **La conversion en 16 000 mesures par seconde.** Le micro tourne d'habitude à 48 000. L'app demande 16 000, la forme que lisent les modèles de dictée : Android rééchantillonne. C'est un calcul, pas un effet sur la voix. [interprétation : la fréquence réelle du micro n'est pas lue par l'app]
+5. **Le partage du micro.** Depuis Android 10, si une app prioritaire (l'assistant, un appel, une app au premier plan) prend le micro, l'app qui enregistrait continue mais reçoit du silence. [établi, developer.android.com, « Sharing audio input »]
+
 ## Comment Kotlin et Rust se parlent
 
 Dans `Core.kt`, Kotlin charge la bibliothèque et déclare les fonctions du cœur, sans corps :
@@ -149,6 +178,7 @@ Le `.so` pèse environ 560 Ko pour les téléphones, 600 Ko pour l'émulateur. C
   - aucune erreur dans le journal ;
   - l'écran en clair et en sombre suit les couleurs du système ;
   - les trois prises faites l'après-midi par l'ancien enregistreur Kotlin sont listées et lues par le cœur Rust : le format n'a pas changé.
+- **Refaites et filmées par un script, le 30 novembre à 21 h**, avec la source `UNPROCESSED` : les cinq vérifications passent (verrou et veille profonde, arrêt par la notification, arrêt par l'app, app tuée, réécoute). Pour les refaire : `docs/emulator-checks.md`. [établi]
 - **Ce que seul ton téléphone peut montrer** : une vraie prise de trois heures, le vrai micro, la façon dont ton téléphone traite la batterie, les couleurs que ton téléphone donne à l'app. L'émulateur a tourné son coupé (`-no-audio`), sans le micro du PC : il a enregistré du silence. [incertain jusqu'à un essai sur ton téléphone]
 
 La date de chaque prise s'affiche dans la langue du téléphone : en anglais sur l'émulateur, en français sur le tien.

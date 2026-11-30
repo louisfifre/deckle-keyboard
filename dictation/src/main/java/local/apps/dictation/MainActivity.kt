@@ -91,7 +91,9 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(if (recording) R.string.stop else R.string.start)) }
                 Text(stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle))
-                OutlinedCard(Modifier.fillMaxWidth().weight(1f)) {
+                // Material 3: content inside a card does not scroll on a phone. The card grows with
+                // its text and the space under the button scrolls, so the button stays in reach.
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { OutlinedCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.text_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                         // Android 13 and later confirm a copy themselves: the app adds no message of its own.
@@ -99,10 +101,10 @@ class MainActivity : ComponentActivity() {
                     }
                     Text(
                         text.ifEmpty { stringResource(R.string.no_text) },
-                        Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
-                }
+                } }
             }
         }
     }

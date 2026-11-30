@@ -27,13 +27,32 @@ Le SDK va dans `android\sdk`, à côté du dossier de Scoop. Pourquoi pas dans l
 
 1. Télécharger les outils en ligne de commande de Google : la dernière archive `commandlinetools-win-*_latest.zip`, sur la page de téléchargement d'Android Studio, section « Command line tools only ».
 2. La décompresser, puis placer son dossier `cmdline-tools` en `$sdk\cmdline-tools\latest`.
-3. Installer `adb` et la plateforme :
+3. Installer `adb`, les plateformes et le NDK. PowerShell transmet mal le point-virgule des noms de paquets à `sdkmanager.bat` : on passe donc les noms par un fichier, un par ligne.
 
 ```
-& "$sdk\cmdline-tools\latest\bin\sdkmanager.bat" platform-tools 'platforms;android-36'
+@('platform-tools', 'platforms;android-36', 'platforms;android-37.2', 'ndk;30.0.16248370') | Set-Content "$env:TEMP\sdk-packages.txt"
+& "$sdk\cmdline-tools\latest\bin\sdkmanager.bat" "--package_file=$env:TEMP\sdk-packages.txt"
 ```
 
-Les outils de construction (`build-tools`) se téléchargent seuls à la première construction. La licence du SDK est acceptée par ce téléchargement.
+Le **NDK** (Native Development Kit) est la part du SDK qui sert au code natif : ici, son `clang` sert d'éditeur de liens pour le cœur Rust. La plateforme 37.2 sert à compiler, parce que les bibliothèques Compose actuelles l'exigent ; l'app vise toujours Android 16 (36). Les outils de construction (`build-tools`) se téléchargent seuls à la première construction. La licence du SDK est acceptée par ce téléchargement.
+
+## 2 bis. Rust pour Android
+
+Rust est installé par Scoop (`scoop install rust-gnu`), sans `rustup`. Il lui manque la bibliothèque standard de Rust compilée pour les deux processeurs Android : `aarch64` (les téléphones) et `x86_64` (l'émulateur). C'est le composant que `rustup target add` poserait ; on le pose à la main, à la version exacte de `rustc` :
+
+```
+$v = (rustc --version).Split(' ')[1]
+$sysroot = rustc --print sysroot
+foreach ($t in 'aarch64-linux-android', 'x86_64-linux-android') {
+  $f = "$env:TEMP\rust-std-$v-$t.tar.xz"
+  curl.exe -sSfL -o $f "https://static.rust-lang.org/dist/rust-std-$v-$t.tar.xz"
+  # comparer (Get-FileHash $f).Hash avec le fichier .sha256 publié à la même adresse
+  tar -xJf $f -C $env:TEMP
+  Copy-Item -Recurse "$env:TEMP\rust-std-$v-$t\rust-std-$t\lib\rustlib\$t" "$sysroot\lib\rustlib\"
+}
+```
+
+Piège : une mise à jour de Rust par Scoop crée un nouveau dossier de version, sans ces deux cibles. Il faut alors refaire ce pas.
 
 ## 3. Construire
 
@@ -46,8 +65,11 @@ Dans le dépôt, créer le fichier `local.properties`. Il n'est pas versionné, 
 Puis :
 
 ```
-.\gradlew.bat :dictation:testDebugUnitTest :dictation:assembleDebug
+cd rust; cargo test; cd ..
+.\gradlew.bat :dictation:assembleDebug
 ```
+
+`cargo test` vérifie le cœur Rust sur le PC. Gradle construit ensuite ce cœur pour les deux processeurs Android (tâche `buildRust`), puis l'APK.
 
 La première fois, le wrapper télécharge Gradle 9.9.3 dans `%USERPROFILE%\.gradle`. L'APK sort dans `dictation\build\outputs\apk\debug\dictation-debug.apk`.
 

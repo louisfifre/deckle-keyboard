@@ -59,25 +59,36 @@ Le découpage lit le niveau du son, 50 ms à la fois. Ce n'est pas un modèle.
 - **Chaque énoncé garde 300 ms avant son premier mot et après son dernier**, pour un début ou une fin de mot sous le seuil.
 - **Un silence de 2 s ferme un énoncé court.** Une hésitation ne coupe donc pas une phrase. Au-delà de 15 s d'énoncé, l'attente raccourcit, jusqu'à 0,5 s à 28 s.
 - **Un énoncé ne dépasse jamais 30 s.** S'il y arrive sans silence, il est coupé à son moment le plus calme dans ses 8 dernières secondes. C'est la limite de la puce, et ce qui garde la mémoire stable sur trois heures.
+- **Une pause marque un changement de sujet.** Après un énoncé fermé par un vrai silence, le texte passe au paragraphe suivant. Après un énoncé coupé parce qu'il arrivait à 30 s, une simple espace. C'est la règle de Deckle. [établi : lu dans son code] Le découpage ne sait pas si tu as changé de sujet : il sait seulement que tu t'es tu.
 
 Deckle découpe avec un seuil calibré sur ta voix, puis rogne chaque énoncé avec le modèle Silero. Le téléphone n'a pas encore de calibrage ni Silero : c'est une prochaine étape. [établi : lu dans le code de Deckle]
 
 ## Rien ne se perd
 
 - **Le son est la source.** Il est écrit sur le téléphone avant tout le reste, et la transcription le relit depuis le fichier. Si elle prend du retard, elle rattrape ; l'enregistrement n'attend jamais.
-- **Le journal dit jusqu'où va le texte.** Chaque ligne donne l'endroit du son où finit l'énoncé, puis son texte. Elle est écrite en entier et forcée sur le disque avant l'énoncé suivant. Une dernière ligne vide dit que le texte est complet.
+- **Le journal dit jusqu'où va le texte.** Chaque ligne donne l'endroit du son où finit l'énoncé, le mot `pause` quand il a fini sur une pause, puis son texte. Elle est écrite en entier et forcée sur le disque avant l'énoncé suivant. Une dernière ligne qui ne donne que la fin du son dit que le texte est complet.
 - **Après un arrêt brutal**, l'app relit le journal et reprend au dernier endroit écrit. Une ligne coupée par l'arrêt est ignorée, puis refaite.
 - **Le son part quand le texte est rendu.** Il reste tant que son texte n'est pas complet. Une fois complet, il part quand tu touches « Tout copier ». Le texte, lui, reste à l'écran jusqu'à la dictée suivante, pour que tu puisses le recopier si la première copie s'est perdue.
 
 ## Tes derniers mots, et le geste unique
 
-**La notification montre la fin de ton texte** pendant la dictée : les mots les plus récents restent visibles, les plus anciens sortent par la gauche. Sur l'écran verrouillé, Android ne montre ces mots que si son propre réglage montre le contenu des notifications ; sinon, il dit seulement que l'app enregistre. La notification est d'importance normale, pour être dépliée et lisible d'un coup d'œil, mais sans son ni vibration : rien ne te presse. Quand le texte est complet, une notification discrète dit « Texte prêt ».
+**La notification montre la fin de ton texte** pendant la dictée : les mots les plus récents restent visibles, les plus anciens sortent par la gauche. Sur l'écran verrouillé, Android ne montre ces mots que si son propre réglage montre le contenu des notifications ; sinon, il dit seulement que l'app enregistre. La notification est d'importance normale, pour être dépliée et lisible d'un coup d'œil, mais sans son ni vibration : rien ne te presse.
 
-**Une tuile « Dictée » des réglages rapides** lance et arrête la dictée, depuis n'importe quel écran, verrouillé compris. Pour l'ajouter : tire deux fois du haut de l'écran, touche le crayon, puis fais glisser « Dictée » parmi les tuiles. Android n'ouvre le micro que pour une app que tu vois : la tuile ouvre donc une fenêtre vide une fraction de seconde, qui lance la dictée et se ferme. Tu restes où tu étais.
+**Deux messages remplacent tes mots quand il le faut.** Après 5 s sans voix, la notification et l'écran disent « Aucune voix entendue pour l'instant » ; le message part dès qu'une voix arrive. Pendant un appel, ou quand une autre app prend le micro, ils disent que le micro est pris : Android donne alors du silence à la dictée, et ces mots-là ne peuvent pas revenir. Le message part quand le micro revient. L'app le sait par Android lui-même, qui dit quand il fait taire un enregistrement.
+
+**À la fin, une notification discrète dit où en est le texte**, et rien quand tu n'as rien dit :
+
+- « Texte prêt » : tout est transcrit. Si une dictée coupée par l'arrêt de l'app vient d'être finie, elle le dit aussi.
+- « Texte prêt, sauf une partie » : une partie attend encore son texte ; son son est gardé.
+- « Texte pas encore prêt » : rien n'a pu être transcrit ; le son est gardé. L'écran de l'app dit pourquoi.
+
+Une dictée où tu n'as rien dit ne cache pas le texte d'avant : il reste à l'écran jusqu'au premier texte de la dictée suivante.
+
+**Une tuile « Dictée » des réglages rapides** lance et arrête la dictée, depuis n'importe quel écran, verrouillé compris. Pour l'ajouter : tire deux fois du haut de l'écran, touche le crayon, puis fais glisser « Dictée » parmi les tuiles. Android n'ouvre le micro que pour une app que tu vois : la tuile ouvre donc une fenêtre vide une fraction de seconde, qui lance la dictée et se ferme. Tu restes où tu étais. Cette fenêtre déclare dans le manifeste qu'elle s'ouvre par-dessus l'écran verrouillé : sans cela, avec un code PIN, Android demandait le code avant de lancer la dictée. [établi : vu sur l'émulateur le 4 décembre]
 
 ## Ce qui reste à faire
 
-La réécriture, dernière fonction de la spec : il faut d'abord choisir quel modèle de langue la fait, et où. Pour le découpage : Silero, comme Deckle.
+La réécriture, dernière fonction de la spec : il faut d'abord choisir quel modèle de langue la fait, et où. Pour le découpage : Silero, comme Deckle. Un geste pour marquer toi-même un changement de sujet n'existe pas : la pause le marque seule.
 
 ## Ce qui a été vérifié, et où
 

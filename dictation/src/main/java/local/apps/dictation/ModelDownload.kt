@@ -27,7 +27,8 @@ object ModelDownload {
     fun start(context: Context) {
         val manager = context.getSystemService(DownloadManager::class.java)
         val dir = RecordingService.model(context)
-        for (part in parts()) {
+        // The small files first: queued behind the 1.2 GB encoder, they waited on the emulator.
+        for (part in parts().sortedBy { it.size }) {
             val file = File(dir, part.path)
             if (file.length() == part.size) continue
             file.delete()

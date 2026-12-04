@@ -213,9 +213,12 @@ try {
         Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
         Start-Sleep 1
         $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
+        Shell 'cmd statusbar expand-settings' | Out-Null
+        Start-Sleep 2
         Shell "cmd statusbar click-tile $tile" | Out-Null
-        Start-Sleep 5
-        $started = Test-Recording
+        $started = $false
+        for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
+        Start-Sleep 4
         $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
         Shell "cmd statusbar click-tile $tile" | Out-Null
         Start-Sleep 4

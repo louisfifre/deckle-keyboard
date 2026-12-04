@@ -41,7 +41,14 @@ class RecordingService : Service() {
         /** Starts the service only to make the texts still missing, without recording. */
         const val ACTION_TRANSCRIBE = "local.apps.dictation.TRANSCRIBE"
         const val TAG = "Dictation"
-        private const val CHANNEL = "recording"
+        // The dictation's channel is seen at a glance but never rings: in the section that shows
+        // a notification whole, with no sound and no vibration. ("recording", its first form,
+        // was low and folded away with the silent ones.)
+        private const val CHANNEL = "dictation"
+        private const val READY_CHANNEL = "ready"
+        private const val READY = 2
+        // The notification shows the end of the text: what fits on a few lines.
+        private const val LAST_WORDS = 160
         // What Android holds for the app between two reads: at least one second up to 96 kHz.
         // getMinBufferSize cannot tell, as it needs a rate and the rate is the microphone's.
         private const val BUFFER_BYTES = 192_000
@@ -76,6 +83,9 @@ class RecordingService : Service() {
     private var transcriber: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val main = Handler(Looper.getMainLooper())
+    /** The end of the text of the dictation being recorded, for the notification. */
+    @Volatile
+    private var lastWords = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -83,7 +93,7 @@ class RecordingService : Service() {
         when (intent?.action) {
             ACTION_STOP -> stopRecording()
             ACTION_TRANSCRIBE -> {
-                startForeground(1, notification(R.string.notification_transcribing), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                startForeground(1, notification(recording = false), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
                 keepAwake()
                 startTranscribing()
             }
@@ -96,8 +106,10 @@ class RecordingService : Service() {
 
     private fun startRecording() {
         if (running) return
-        startForeground(1, notification(R.string.notification_text), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        startForeground(1, notification(recording = true), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         keepAwake()
+        lastWords = ""
+        getSystemService(NotificationManager::class.java).cancel(READY)
         val dir = dictations(this)
         Core.clearGivenBack(dir.path)
 
@@ -118,6 +130,7 @@ class RecordingService : Service() {
         Log.i(TAG, "recording started: ${file.name} at ${sound.rate} Hz")
         startTranscribing()
         onChange?.invoke()
+        DictationTile.refresh(this)
     }
 
     /** Stops the microphone; the service stays until the text of what was said is made. */
@@ -130,8 +143,9 @@ class RecordingService : Service() {
         recorder?.join()
         recorder = null
         Log.i(TAG, "recording stopped")
-        getSystemService(NotificationManager::class.java).notify(1, notification(R.string.notification_transcribing))
+        getSystemService(NotificationManager::class.java).notify(1, notification(recording = false))
         onChange?.invoke()
+        DictationTile.refresh(this)
         if (transcriber == null) stopSelf()
     }
 
@@ -141,6 +155,7 @@ class RecordingService : Service() {
         wakeLock?.release()
         current = null
         onChange?.invoke()
+        DictationTile.refresh(this)
         super.onDestroy()
     }
 
@@ -289,6 +304,7 @@ class RecordingService : Service() {
                 // (the model would not load), the next start of the app tries again: the sound is kept.
                 if (running && ended) startTranscribing() else {
                     transcribing = false
+                    if (ended && Core.text(dictations(this).path).isNotEmpty()) tellReady()
                     stopSelf()
                 }
             }
@@ -351,6 +367,10 @@ class RecordingService : Service() {
                 val added = Core.step(handle, model, ended)
                 if (added.isNotEmpty()) {
                     Log.i(TAG, "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
+                    if (!ended) {
+                        lastWords = "$lastWords $added".trim().takeLast(LAST_WORDS * 2)
+                        main.post { if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true)) }
+                    }
                     noteEngine(model)
                     main.post { onChange?.invoke() }
                 }
@@ -381,10 +401,20 @@ class RecordingService : Service() {
         main.post { onChange?.invoke() }
     }
 
-    private fun notification(text: Int): Notification {
+    /**
+     * The dictation's notification. While it records: the end of its text, the newest words
+     * always in view, and the stop button; on a locked screen, Android shows the words only when
+     * its own setting shows the content of notifications, and otherwise only that it records.
+     * Once it has stopped: that the text is being finished.
+     */
+    private fun notification(recording: Boolean): Notification {
         val manager = getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel("recording")
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
         )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
@@ -392,13 +422,49 @@ class RecordingService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, RecordingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
+        val title = getString(if (recording) R.string.notification_title else R.string.notification_title_transcribing)
+        val plain = getString(if (recording) R.string.notification_text else R.string.notification_transcribing)
+        val words = lastWords
+        // The words fill the lines from the end: the oldest leave on the left, cut at a word.
+        val shown = if (words.length <= LAST_WORDS) words else "… " + words.takeLast(LAST_WORDS).substringAfter(' ')
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(if (running) R.string.notification_title else R.string.notification_title_transcribing))
-            .setContentText(getString(text))
+            .setContentTitle(title)
+            .setContentText(if (recording && shown.isNotEmpty()) shown else plain)
             .setContentIntent(open)
             .setOngoing(true)
-        if (text == R.string.notification_text) builder.addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle(title)
+                    .setContentText(plain)
+                    .build()
+            )
+        if (recording && shown.isNotEmpty()) builder.setStyle(Notification.BigTextStyle().bigText(shown))
+        if (recording) builder.addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
         return builder.build()
+    }
+
+    /** The text is whole: a quiet notification says so, and opens the app where it can be copied. */
+    private fun tellReady() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(READY_CHANNEL, getString(R.string.ready_channel_name), NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        manager.notify(
+            READY,
+            Notification.Builder(this, READY_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle(getString(R.string.ready_title))
+                .setContentText(getString(R.string.ready_text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        )
     }
 }

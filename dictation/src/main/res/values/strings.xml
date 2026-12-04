@@ -25,5 +25,10 @@
     <string name="notification_title">Enregistre</string>
     <string name="notification_text">Le son est gardé sur le téléphone et transcrit au fil de la parole.</string>
     <string name="notification_title_transcribing">Transcrit</string>
+    <string name="ready_channel_name">Texte prêt</string>
+    <string name="tile_idle">Touche pour dicter</string>
+    <string name="tile_recording">Enregistre</string>
+    <string name="ready_title">Texte prêt</string>
+    <string name="ready_text">Ouvre Dictée pour le copier.</string>
     <string name="notification_transcribing">Le texte de ta dictée se termine.</string>
 </resources>

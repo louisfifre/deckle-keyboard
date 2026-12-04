@@ -117,7 +117,8 @@ try {
         Open-App
         # The label is a child of the button: the button's state is on the nearest node that acts or refuses to.
         $copy = (Find-Node '^Tout copier$').SelectSingleNode('ancestor-or-self::node[@clickable="true" or @enabled="false"][1]')
-        $empty = [bool](Find-Node '^Aucun texte')
+        # The frame is bare: no title, no sentence about an empty frame, no state line under it.
+        $empty = -not ($copy.OwnerDocument.SelectNodes('//node') | Where-Object { $_.text -match '^(Texte$|Aucun texte|Touche le micro)' })
         Save-Screen 'light-idle'
         Tap '^Commencer$'
         Start-Sleep 3
@@ -133,7 +134,7 @@ try {
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
         ($empty -and $copy.enabled -eq 'false' -and $stopShown -and $startShown -and -not (Test-StillRunning)),
-            "panel says it holds no text: $empty", "copy button enabled with nothing to copy: $($copy.enabled)",
+            "frame bare, no title and no sentence: $empty", "copy button enabled with nothing to copy: $($copy.enabled)",
             "button says Arrêter while recording: $stopShown", "button says Commencer once stopped: $startShown"
     }
 
@@ -346,7 +347,8 @@ try {
         }
         Get-Text
     }
-    $readyNote = { (Find-Node 'fois plus vite|Transcrit par|puce|processeur').text -replace "`n", ' / ' }
+    # The engine and its speed are in the log, no longer on the screen.
+    $readyNote = { (((& $adb -e logcat -d -s Dictation) -match 'model loaded|times real time' | Select-Object -Last 2) -replace '^.*Dictation: ', '') -join ' / ' }
 
     Invoke-Check 'long-dictation-locked' {
         Set-Microphone
@@ -372,7 +374,7 @@ try {
             "utterances that ended on a pause, each followed by a new paragraph: $($text.Pauses)",
             "$($text.Name): text whole $ready s after the stop: $($text.Whole); shown on screen: $shown",
             "$words words said, $edits wrong or missing ($([math]::Round(100 * $edits / $words, 1)) %), $missing missing",
-            "screen says: $note", '', $text.Text
+            "log says: $note", '', $text.Text
     }
 
     Invoke-Check 'killed-mid-transcription' {

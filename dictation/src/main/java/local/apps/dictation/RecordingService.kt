@@ -71,9 +71,9 @@ class RecordingService : Service() {
         var transcribing = false
             private set
 
-        /** What the transcription says of itself, for the screen; null before it says anything. */
+        /** What the transcription has to tell the user, for the screen; null when it has nothing. */
         @Volatile
-        var transcriptionNote: String? = null
+        var notice: String? = null
             private set
 
         @Volatile
@@ -386,7 +386,8 @@ class RecordingService : Service() {
             val engine = Core.engine(model)
             val refusal = Core.npuRefusal(model)
             Log.i(TAG, "model loaded in ${SystemClock.elapsedRealtime() - loadStarted} ms on $engine${if (refusal.isEmpty()) "" else ", AI chip refused: $refusal"}")
-            noteEngine(model)
+            // Which engine answered and how fast are in the log, for who builds the app, not on the screen.
+            note(null)
             // A dictation whose text cannot be made (its file is damaged) is left for this run,
             // its sound kept, so that it never holds back the others.
             val failed = HashSet<File>()
@@ -431,7 +432,6 @@ class RecordingService : Service() {
                         lastWords = "$lastWords ${added.replace("\n\n", " ")}".trim().takeLast(LAST_WORDS * 2)
                         main.post { if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true)) }
                     }
-                    noteEngine(model)
                     main.post { onChange?.invoke() }
                 }
                 if (Core.isWhole(handle)) {
@@ -446,18 +446,8 @@ class RecordingService : Service() {
         }
     }
 
-    private fun noteEngine(model: Long) {
-        val speed = Core.speed(model)
-        val where = getString(if (Core.engine(model) == "npu") R.string.engine_npu else R.string.engine_processor)
-        val refusal = Core.npuRefusal(model)
-        note(
-            (if (speed > 0) getString(R.string.engine_speed, where, "%.0f".format(speed)) else where) +
-                (if (refusal.isEmpty()) "" else "\n" + getString(R.string.npu_refused, refusal))
-        )
-    }
-
-    private fun note(text: String) {
-        transcriptionNote = text
+    private fun note(text: String?) {
+        notice = text
         main.post { onChange?.invoke() }
     }
 

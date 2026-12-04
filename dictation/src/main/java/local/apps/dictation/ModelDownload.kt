@@ -48,28 +48,46 @@ object ModelDownload {
      * once its download is done. A failed download is removed with its file, so that the button
      * offers it again.
      */
-    fun progress(context: Context): Long? {
+    fun progress(context: Context): Progress? {
         val manager = context.getSystemService(DownloadManager::class.java)
         val received = HashMap<String, Long>()
+        var running = false
+        var waiting: Int? = null
         manager.query(DownloadManager.Query()).use { cursor ->
             val id = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
             val uri = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
             val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+            val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
             val bytes = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             while (cursor.moveToNext()) {
                 when (cursor.getInt(status)) {
                     DownloadManager.STATUS_FAILED -> manager.remove(cursor.getLong(id))
                     DownloadManager.STATUS_SUCCESSFUL -> {}
-                    else -> received[cursor.getString(uri)] = cursor.getLong(bytes)
+                    else -> {
+                        received[cursor.getString(uri)] = cursor.getLong(bytes)
+                        when (cursor.getInt(status)) {
+                            DownloadManager.STATUS_RUNNING -> running = true
+                            DownloadManager.STATUS_PENDING -> waiting = waiting ?: R.string.model_waiting_turn
+                            else -> waiting = waiting ?: when (cursor.getInt(reason)) {
+                                DownloadManager.PAUSED_QUEUED_FOR_WIFI -> R.string.model_waiting_wifi
+                                DownloadManager.PAUSED_WAITING_FOR_NETWORK -> R.string.model_waiting_network
+                                DownloadManager.PAUSED_WAITING_TO_RETRY -> R.string.model_waiting_retry
+                                else -> R.string.model_waiting_paused
+                            }
+                        }
+                    }
                 }
             }
         }
         if (received.isEmpty()) return null
         val dir = RecordingService.model(context)
-        return parts().sumOf { part ->
+        val bytes = parts().sumOf { part ->
             received["${Core.modelUrl()}/${part.path}"] ?: if (File(dir, part.path).length() == part.size) part.size else 0L
         }
+        return Progress(bytes, if (running) null else waiting)
     }
+
+    class Progress(val bytes: Long, val waiting: Int?)
 
     /** Whether the model is whole on the phone and no download is still writing it. */
     fun ready(context: Context): Boolean =

@@ -65,7 +65,7 @@ try {
         "$(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)"
     }
     function Tap([string]$pattern) { Shell "input tap $(Find-Text $pattern)" | Out-Null }
-    function Open-App { Shell "am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
+    function Open-App { Shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
 
     # The newest dictation's file: its name, its rate, its seconds of sound by file size, and its seconds by header.
     function Get-Dictation {
@@ -217,12 +217,14 @@ try {
         $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
         Shell 'cmd statusbar expand-settings' | Out-Null
         Start-Sleep 2
-        Shell "cmd statusbar click-tile $tile" | Out-Null
+        Tap '^Dictée$'
         $started = $false
         for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
         Start-Sleep 4
         $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
-        Shell "cmd statusbar click-tile $tile" | Out-Null
+        Shell 'cmd statusbar expand-settings' | Out-Null
+        Start-Sleep 2
+        Tap '^Dictée$'
         Start-Sleep 4
         $stopped = -not (Test-StillRunning)
         $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
@@ -260,6 +262,63 @@ try {
         }
         throw 'the model was not downloaded within an hour'
     }
+    function Test-ModelWhole {
+        foreach ($line in (Get-Content "$root\rust\dictation-core\src\parakeet.rs" | Select-String '^\s*\("([^"]+)", ([\d_]+)\),' )) {
+            $path, $size = $line.Matches[0].Groups[1].Value, [long]($line.Matches[0].Groups[2].Value -replace '_', '')
+            if ((Shell "stat -c %s $modelOnPhone/$path 2>/dev/null").Trim() -ne "$size") { return $false }
+        }
+        $true
+    }
+
+    Invoke-Check 'model-download' {
+        if ($ModelDir) { return $true, 'skipped: the model is pushed from the PC' }
+        $percent = { try { if ((Find-Node '^Téléchargement du modèle :').text -match '(\d+) %') { [int]$Matches[1] } } catch { $null } }
+        $says = { param($pattern, [int]$minutes = 1)
+            $deadline = (Get-Date).AddMinutes($minutes)
+            do { try { if (Find-Node $pattern) { return $true } } catch {} } while ((Get-Date) -lt $deadline)
+            $false
+        }
+        Shell "rm -rf $modelOnPhone; settings put global download_manager_recommended_max_bytes_over_mobile 100000000; svc wifi disable" | Out-Null
+        Start-Sleep 5
+        Open-App
+        Tap '^Télécharger le modèle'
+        $wifiTold = & $says 'Attend le Wi-Fi' 15
+        $held = & $percent
+        Shell 'svc wifi enable' | Out-Null
+        $movingTold = & $says 'Avance : '
+        $deadline = (Get-Date).AddMinutes(15)
+        while ((& $percent) -lt 10 -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+        Shell 'svc wifi disable; svc data disable' | Out-Null
+        Start-Sleep 10
+        $cut = & $percent
+        $waitTold = & $says 'Attend le (réseau|Wi-Fi)'
+        Start-Sleep 10
+        Shell 'svc wifi enable; svc data enable' | Out-Null
+        Start-Sleep 15
+        $resumed = & $percent
+        Shell 'input keyevent KEYCODE_SLEEP; dumpsys battery unplug; dumpsys deviceidle force-idle' | Out-Null
+        Start-Sleep 45
+        $deep = (Shell 'dumpsys deviceidle get deep').Trim()
+        Shell 'dumpsys deviceidle unforce; dumpsys battery reset' | Out-Null
+        Open-App
+        $afterSleep = & $percent
+        Shell "am force-stop $pkg" | Out-Null
+        Start-Sleep 30
+        Open-App
+        $afterKill = & $percent
+        Shell 'settings delete global download_manager_recommended_max_bytes_over_mobile' | Out-Null
+        $deadline = (Get-Date).AddMinutes(60)
+        while ($null -ne (& $percent) -and (Get-Date) -lt $deadline) { Start-Sleep 10 }
+        $whole = Test-ModelWhole
+        $ok = $wifiTold -and $held -le 6 -and $movingTold -and $waitTold -and $resumed -ge $cut -and $deep -eq 'IDLE' -and
+            $afterSleep -gt $resumed -and ($null -eq $afterKill -or $afterKill -gt $afterSleep) -and $whole
+        $ok, "on mobile data with a size limit for big files: the screen says it waits for Wi-Fi: $wifiTold, at $held %",
+            "on Wi-Fi, the screen says it moves: $movingTold",
+            "network cut at $cut %: the screen says it waits: $waitTold; 15 s after the network is back: $resumed %",
+            "after 45 s screen off in deep sleep ($deep): $afterSleep %; 30 s after the app was killed: $afterKill %",
+            "the model is whole on the emulator: $whole"
+    }
+
     $modelSource = Install-Model
     Write-Host "model: $modelSource"
 
@@ -339,8 +398,8 @@ try {
 
     Invoke-Check 'no-voice-and-microphone-taken' {
         Open-App
-        Tap '^Tout copier$'
         $before = ((Get-Text).Text -split ' ')[0..5] -join ' '
+        Tap '^Tout copier$'
         Tap '^Commencer$'
         Start-Sleep 8
         $noVoice = (Get-Notifications) -match 'Aucune voix entendue'

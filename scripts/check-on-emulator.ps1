@@ -64,7 +64,8 @@ try {
 
     # The newest dictation's file: its name, its rate, its seconds of sound by file size, and its seconds by header.
     function Get-Dictation {
-        $name = (Shell "run-as $pkg ls -t files/dictations").Split("`n")[0].Trim()
+        # The newest sound: its text's journal lies beside it, and is often newer.
+        $name = ((Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_.Trim() -like '*.wav' } | Select-Object -First 1).Trim()
         $size = [long](Shell "run-as $pkg stat -c %s files/dictations/$name")
         $rate, $bytesPerSecond = (Shell "run-as $pkg od -An -tu4 -j24 -N8 files/dictations/$name").Trim() -split '\s+' | ForEach-Object { [long]$_ }
         $data = [long]((Shell "run-as $pkg od -An -tu4 -j40 -N4 files/dictations/$name").Trim())
@@ -74,6 +75,12 @@ try {
         }
     }
     function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match 'ServiceRecord' }
+    # Once stopped, the service stays until the text of what was said is made, then ends: true
+    # when it still runs after 30 s.
+    function Test-StillRunning {
+        for ($i = 0; $i -lt 30; $i++) { if (-not (Test-Recording)) { return $false }; Start-Sleep 1 }
+        $true
+    }
 
     $results = [ordered]@{}
     # Films one check: $body returns its result lines and whether it passed.
@@ -118,7 +125,7 @@ try {
         Save-Screen 'dark-idle'
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
-        ($empty -and $copy.enabled -eq 'false' -and $stopShown -and $startShown -and -not (Test-Recording)),
+        ($empty -and $copy.enabled -eq 'false' -and $stopShown -and $startShown -and -not (Test-StillRunning)),
             "panel says it holds no text: $empty", "copy button enabled with nothing to copy: $($copy.enabled)",
             "button says Arrêter while recording: $stopShown", "button says Commencer once stopped: $startShown"
     }
@@ -147,10 +154,21 @@ try {
         Start-Sleep 8
         Shell 'cmd statusbar expand-notifications' | Out-Null
         Start-Sleep 2
+        # A notification below another one is shown folded, its buttons hidden: unfold the dictation's.
+        try { Find-Node '^(Arrêter|ARRÊTER)$' | Out-Null } catch {
+            $null = (Find-Node '^Enregistre$').bounds -match '\[\d+,(\d+)\]'
+            $titleY = [int]$Matches[1]
+            $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
+            $expand = $xml.SelectNodes('//node') | Where-Object { $_.'content-desc' -match '^(Expand|Développer)' } |
+                Sort-Object { $null = $_.bounds -match '\[\d+,(\d+)\]'; [math]::Abs([int]$Matches[1] - $titleY) } | Select-Object -First 1
+            $null = $expand.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
+            Shell "input tap $(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)" | Out-Null
+            Start-Sleep 1
+        }
         Tap '^(Arrêter|ARRÊTER)$'
         Start-Sleep 2
         Shell 'cmd statusbar collapse' | Out-Null
-        $dictation = Get-Dictation; $running = Test-Recording
+        $dictation = Get-Dictation; $running = Test-StillRunning
         ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 7 -and -not $running),
             "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
     }
@@ -161,7 +179,7 @@ try {
         Start-Sleep 6
         Tap '^Arrêter$'
         Start-Sleep 2
-        $dictation = Get-Dictation; $running = Test-Recording
+        $dictation = Get-Dictation; $running = Test-StillRunning
         ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 5 -and -not $running),
             "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
     }
@@ -178,6 +196,29 @@ try {
         ($killed.HeaderSeconds -eq 0 -and $killed.FileSeconds -gt 9 -and $repaired.HeaderSeconds -eq $killed.FileSeconds -and $repaired.Rate -eq $killed.Rate),
             "after the kill: $($killed.Name) holds $($killed.FileSeconds) s of sound at $($killed.Rate) Hz, header says $($killed.HeaderSeconds) s",
             "after reopening: header says $($repaired.HeaderSeconds) s at $($repaired.Rate) Hz"
+    }
+
+    Invoke-Check 'quick-settings-tile' {
+        $tile = "$pkg/.DictationTile"
+        Shell "cmd statusbar add-tile $tile" | Out-Null
+        # From the locked screen: the screen goes off, comes back on the lock, and the tile is touched.
+        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
+        Start-Sleep 2
+        Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
+        Start-Sleep 1
+        $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
+        Shell "cmd statusbar click-tile $tile" | Out-Null
+        Start-Sleep 5
+        $started = Test-Recording
+        $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
+        Shell "cmd statusbar click-tile $tile" | Out-Null
+        Start-Sleep 4
+        $stopped = -not (Test-StillRunning)
+        Shell 'cmd statusbar collapse; wm dismiss-keyguard' | Out-Null
+        $dictation = Get-Dictation
+        ($started -and $stopped -and $dictation.HeaderSeconds -gt 2),
+            "lock screen before the touch: $locked", "recording after the first touch: $started (notifications of the app: $notified)",
+            "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
     }
 
     # ── The text ──────────────────────────────────────────────────────────────────────────

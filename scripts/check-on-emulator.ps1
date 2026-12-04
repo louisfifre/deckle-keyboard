@@ -6,9 +6,11 @@ param(
     [switch]$SkipBuild,
     # A folder holding the speech model's files (see parakeet::MODEL_FILES), pushed to the
     # emulator when it lacks them; without it, the app downloads them itself.
-    [string]$ModelDir
+    [string]$ModelDir,
+    [string[]]$Only
 )
 $ErrorActionPreference = 'Stop'
+$Only = $Only -split ',' | Where-Object { $_ }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $root = Split-Path $PSScriptRoot
@@ -31,7 +33,7 @@ if (-not $SkipBuild) {
 
 # The script starts its own emulator, always with -no-audio: the PC's microphone is never used.
 if ((& $adb devices) -match '^emulator-') { throw 'An emulator is already running: close it, the script starts its own with -no-audio.' }
-Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $Avd, '-no-audio', '-no-window', '-no-boot-anim', '-no-snapshot-save' `
+Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $Avd, '-memory', '4096', '-no-audio', '-no-window', '-no-boot-anim', '-no-snapshot-save' `
     -WindowStyle Hidden -RedirectStandardOutput "$out\emulator.log" -RedirectStandardError "$out\emulator-errors.log" | Out-Null
 Adb wait-for-device
 while ((Shell 'getprop sys.boot_completed').Trim() -ne '1') { Start-Sleep 2 }
@@ -45,11 +47,14 @@ try {
 
     # The first node on screen whose text, or label for a screen reader, matches.
     function Find-Node([string]$pattern) {
-        for ($i = 0; $i -lt 5; $i++) {
-            Shell 'uiautomator dump /sdcard/ui.xml' | Out-Null
-            $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
-            $node = $xml.SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
-            if ($node) { return $node }
+        $deadline = (Get-Date).AddSeconds(90)
+        while ((Get-Date) -lt $deadline) {
+            Shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' | Out-Null
+            $dump = (Adb exec-out cat /sdcard/ui.xml) -join "`n"
+            if ($dump -match '<hierarchy') {
+                $node = ([xml]$dump).SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
+                if ($node) { return $node }
+            }
             Start-Sleep 1
         }
         throw "nothing on screen matches '$pattern'"
@@ -85,6 +90,7 @@ try {
     $results = [ordered]@{}
     # Films one check: $body returns its result lines and whether it passed.
     function Invoke-Check([string]$name, [scriptblock]$body) {
+        if ($Only -and $name -notin $Only) { return }
         Write-Host "check: $name"
         $video = Start-Process $adb -ArgumentList '-e', 'shell', 'screenrecord', '--size', '540x1200', '--bit-rate', '1000000', "/sdcard/$name.mp4" `
             -WindowStyle Hidden -PassThru

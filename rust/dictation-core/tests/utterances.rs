@@ -1,0 +1,213 @@
+//! What the core does with a dictation's sound before and after the speech model: where it
+//! cuts utterances, the rate it hands over, what the journal says, and which files go when the
+//! text is given back. No model is needed here.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use dictation_core::dictations;
+use dictation_core::resample::{MODEL_RATE, to_model_rate};
+use dictation_core::segmenter::{MARGIN_FRAMES, MAX_SPAN_FRAMES, Segmenter, Span};
+use dictation_core::transcription::{Journal, journal_of};
+use dictation_core::{Moment, Recording};
+
+const BACKGROUND: f32 = -65.0;
+const VOICE: f32 = -30.0;
+
+/// Pushes `frames` levels and collects the spans, then flushes.
+fn spans(levels: impl IntoIterator<Item = f32>) -> Vec<Span> {
+    let mut segmenter = Segmenter::default();
+    let mut spans: Vec<Span> = levels.into_iter().filter_map(|l| segmenter.push(l)).collect();
+    spans.extend(segmenter.flush());
+    spans
+}
+
+fn seconds(s: f32) -> usize {
+    (s * 20.0) as usize
+}
+
+/// Speech made of 250 ms words with 100 ms gaps for `speech` s.
+fn talk(speech: f32) -> Vec<f32> {
+    (0..seconds(speech)).map(|i| if i % 7 < 5 { VOICE } else { BACKGROUND }).collect()
+}
+
+fn quiet(duration: f32) -> Vec<f32> {
+    vec![BACKGROUND; seconds(duration)]
+}
+
+#[test]
+fn silence_alone_gives_no_utterance() {
+    assert!(spans(quiet(60.0)).is_empty());
+}
+
+#[test]
+fn a_long_silence_between_two_sentences_ends_an_utterance() {
+    let levels = [quiet(5.0), talk(4.0), quiet(10.0), talk(3.0), quiet(5.0)].concat();
+    assert_eq!(spans(levels).len(), 2);
+}
+
+#[test]
+fn a_hesitation_inside_a_sentence_does_not_split_it() {
+    let levels = [quiet(5.0), talk(4.0), quiet(1.2), talk(3.0), quiet(5.0)].concat();
+    assert_eq!(spans(levels).len(), 1);
+}
+
+#[test]
+fn every_voiced_frame_lies_in_an_utterance() {
+    let levels = [quiet(5.0), talk(2.0), quiet(30.0), talk(70.0), quiet(0.5), talk(1.0), quiet(3.0)].concat();
+    let found = spans(levels.iter().copied());
+    for (frame, level) in levels.iter().enumerate() {
+        if *level == VOICE {
+            let frame = frame as u64;
+            assert!(
+                found.iter().any(|s| s.start <= frame && frame < s.end),
+                "frame {frame} is in no utterance: {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_utterance_keeps_some_sound_before_its_first_word_and_after_its_last() {
+    let levels = [quiet(5.0), talk(2.0), quiet(5.0)].concat();
+    let first = levels.iter().position(|l| *l == VOICE).unwrap() as u64;
+    let last = levels.iter().rposition(|l| *l == VOICE).unwrap() as u64;
+    assert_eq!(spans(levels), vec![Span { start: first - MARGIN_FRAMES, end: last + 1 + MARGIN_FRAMES }]);
+}
+
+#[test]
+fn speech_without_a_pause_is_cut_into_utterances_the_model_can_take() {
+    let found = spans([quiet(5.0), talk(100.0), quiet(5.0)].concat());
+    assert!(found.len() >= 4);
+    assert!(found.iter().all(|s| s.end - s.start <= MAX_SPAN_FRAMES), "{found:?}");
+    assert!(found.windows(2).all(|w| w[0].end == w[1].start), "the cuts leave a gap: {found:?}");
+}
+
+#[test]
+fn the_background_follows_a_noisy_place() {
+    // A street 25 dB louder than the room: the voice above it still makes one utterance.
+    let street = |s| vec![BACKGROUND + 25.0; seconds(s)];
+    let loud_talk: Vec<f32> = (0..seconds(4.0)).map(|i| if i % 7 < 5 { VOICE + 15.0 } else { BACKGROUND + 25.0 }).collect();
+    assert_eq!(spans([street(40.0), loud_talk, street(10.0)].concat()).len(), 1);
+}
+
+#[test]
+fn the_level_of_a_frame_is_measured_against_full_scale() {
+    assert!((Segmenter::level_db(&[i16::MAX; 800]) - 0.0).abs() < 0.01);
+    assert!((Segmenter::level_db(&[i16::MAX / 10; 800]) + 20.0).abs() < 0.01);
+    assert_eq!(Segmenter::level_db(&[0; 800]), f32::NEG_INFINITY);
+}
+
+fn sine(rate: u32, frequency: f64, seconds: f64) -> Vec<i16> {
+    (0..(f64::from(rate) * seconds) as usize)
+        .map(|n| (16000.0 * (2.0 * std::f64::consts::PI * frequency * n as f64 / f64::from(rate)).sin()) as i16)
+        .collect()
+}
+
+fn amplitude(samples: &[f32]) -> f32 {
+    let middle = &samples[samples.len() / 4..samples.len() * 3 / 4];
+    (middle.iter().map(|s| s * s).sum::<f32>() / middle.len() as f32).sqrt() * 2f32.sqrt()
+}
+
+#[test]
+fn speech_reaches_the_model_at_its_rate_and_level() {
+    for rate in [48_000, 44_100, 8_000] {
+        let out = to_model_rate(&sine(rate, 1000.0, 1.0), rate);
+        assert!((out.len() as i64 - i64::from(MODEL_RATE)).abs() <= 1, "{rate} Hz: {} samples", out.len());
+        assert!((amplitude(&out) - 16000.0 / 32768.0).abs() < 0.01, "{rate} Hz: amplitude {}", amplitude(&out));
+    }
+    let at_model_rate = to_model_rate(&sine(MODEL_RATE, 1000.0, 1.0), MODEL_RATE);
+    assert_eq!(at_model_rate.len(), MODEL_RATE as usize);
+}
+
+#[test]
+fn sound_the_model_rate_cannot_hold_is_removed() {
+    let out = to_model_rate(&sine(48_000, 12_000.0, 1.0), 48_000);
+    assert!(amplitude(&out) < 0.01, "amplitude {}", amplitude(&out));
+}
+
+/// A fresh folder per test, removed when the test ends.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let path = std::env::temp_dir().join(format!("dictation-utterances-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Dir(path)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn dictation(dir: &Path, minute: u8, journal: &str) -> PathBuf {
+    let at = Moment { year: 2026, month: 12, day: 4, hour: 18, minute, second: 0 };
+    let mut recording = Recording::start(dir, at, 48_000).unwrap();
+    recording.append(&[0u8; 9600]).unwrap();
+    let sound = recording.path().to_path_buf();
+    recording.finish().unwrap();
+    fs::write(journal_of(&sound), journal).unwrap();
+    sound
+}
+
+#[test]
+fn a_journal_gives_the_text_and_how_far_it_goes() {
+    let dir = Dir::new("journal");
+    let sound = dictation(dir.path(), 0, "48000\tBonjour.\n96000\tÇa va ?\n");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert_eq!(journal, Journal { text: "Bonjour. Ça va ?".into(), done_until: 96000, whole: false });
+}
+
+#[test]
+fn a_journal_line_cut_by_a_crash_is_not_read() {
+    let dir = Dir::new("cut-line");
+    let sound = dictation(dir.path(), 0, "48000\tBonjour.\n96000\tÇa v");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert_eq!((journal.text.as_str(), journal.done_until), ("Bonjour.", 48000));
+}
+
+#[test]
+fn a_journal_ending_with_an_empty_line_is_whole() {
+    let dir = Dir::new("whole");
+    let sound = dictation(dir.path(), 0, "48000\tBonjour.\n4800\t\n");
+    assert!(Journal::read(&journal_of(&sound)).unwrap().whole);
+}
+
+#[test]
+fn the_text_shown_holds_every_dictation_kept_oldest_first() {
+    let dir = Dir::new("text");
+    dictation(dir.path(), 1, "100\tDeux.\n");
+    dictation(dir.path(), 0, "100\tUn.\n200\t\n");
+    dictation(dir.path(), 2, "100\t\n");
+    assert_eq!(dictations::text(dir.path()), "Un.\n\nDeux.");
+}
+
+#[test]
+fn copying_removes_only_the_sounds_whose_text_is_whole() {
+    let dir = Dir::new("give-back");
+    let whole = dictation(dir.path(), 0, "100\tUn.\n4800\t\n");
+    let half = dictation(dir.path(), 1, "100\tDeux.\n");
+    assert_eq!(dictations::give_back(dir.path()), 1);
+    assert!(!whole.exists());
+    assert!(half.exists());
+    assert_eq!(dictations::untranscribed(dir.path(), None), vec![half.clone()]);
+    // The texts stay on screen until the next dictation starts; then the one given back goes.
+    assert_eq!(dictations::text(dir.path()), "Un.\n\nDeux.");
+    dictations::clear_given_back(dir.path());
+    assert_eq!(dictations::text(dir.path()), "Deux.");
+}
+
+#[test]
+fn the_dictation_being_recorded_is_not_waiting_for_its_text() {
+    let dir = Dir::new("recording");
+    let sound = dictation(dir.path(), 0, "");
+    assert!(dictations::untranscribed(dir.path(), Some(&sound)).is_empty());
+    assert_eq!(dictations::untranscribed(dir.path(), None), vec![sound]);
+}

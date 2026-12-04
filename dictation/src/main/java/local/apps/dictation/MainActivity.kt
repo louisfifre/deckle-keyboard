@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -33,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,9 +48,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import java.io.File
+import kotlinx.coroutines.delay
 
-/** The frame of the dictation's text, with a button that copies it all, and under it the large round button that starts and stops a dictation. */
+/**
+ * The frame of the dictations' text, with a button that copies it all, and under it the large
+ * round button that starts and stops a dictation. While the speech model is missing, a button
+ * fetches it, and the download shows its progress.
+ */
 class MainActivity : ComponentActivity() {
 
     // Bumped on each resume and each recording start or stop: the screen reloads when it changes.
@@ -75,8 +82,20 @@ class MainActivity : ComponentActivity() {
         }
         // Reading version makes the screen reload when it changes.
         val recording = RecordingService.current.also { version } != null
-        // No transcription exists yet: nothing writes the text, so the panel stays empty.
-        val text = ""
+        val dir = RecordingService.dictations(this).path
+        val text = Core.text(dir).also { version }
+        val note = RecordingService.transcriptionNote.also { version }
+        val modelReady = ModelDownload.ready(this).also { version }
+        // The download is polled while the screen shows it: the download manager tells nothing by itself.
+        var downloaded by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(modelReady) {
+            while (!modelReady) {
+                val now = ModelDownload.progress(this@MainActivity)
+                if (downloaded != null && now == null) version++ // the download ended: the model may be whole
+                downloaded = now
+                delay(1000)
+            }
+        }
 
         // Material 3 color roles: surface containers make "hierarchy and nested containers". The page
         // takes the default container tone, the text frame the lowest one: whiter in light, blacker in dark.
@@ -95,11 +114,14 @@ class MainActivity : ComponentActivity() {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.text_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                         // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-                        TextButton(onClick = { copy(text) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
+                        TextButton(onClick = { copy(text); Core.giveBack(dir) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
                     }
+                    // The newest words stay in view: each time the text grows, the frame follows its end.
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
                     Text(
                         text.ifEmpty { stringResource(R.string.no_text) },
-                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
@@ -107,11 +129,22 @@ class MainActivity : ComponentActivity() {
                 // The state in words, so that it reaches the user with colours and animations off.
                 Text(
                     stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle),
-                    Modifier.padding(vertical = 16.dp),
+                    Modifier.padding(top = 16.dp, bottom = if (note == null && modelReady) 16.dp else 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                if (!modelReady) ModelRow(downloaded)
+                // Where the text is made and how fast: the first runs on a phone tell which engine answered.
+                if (note != null && modelReady) {
+                    Text(
+                        note,
+                        Modifier.padding(bottom = 16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 // Extra large filled icon button (136 dp), low on the screen to be in reach of the thumb.
                 // Round with the microphone when it would start; square with the stop sign while it records,
                 // as a selected toggle icon button turns square.
@@ -143,6 +176,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The model is missing: a tonal button fetches it (the microphone keeps the screen's one
+     * high-emphasis place); while it downloads, a determinate linear indicator and the percent
+     * in words, so that the progress reaches the user with colours and animations off.
+     */
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun ModelRow(downloaded: Long?) {
+        val total = ModelDownload.total()
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (downloaded == null) {
+                Text(
+                    stringResource(R.string.model_missing),
+                    Modifier.padding(bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                FilledTonalButton(onClick = { ModelDownload.start(this@MainActivity); version++ }) {
+                    Text(stringResource(R.string.model_download, gigabytes(total)))
+                }
+            } else {
+                val share = downloaded.toFloat() / total
+                LinearWavyProgressIndicator(progress = { share }, Modifier.fillMaxWidth())
+                Text(
+                    stringResource(R.string.model_downloading, (share * 100).toInt(), gigabytes(total)),
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+
+    private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)
+
     private fun copy(text: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.text_title), text))
     }
@@ -151,7 +221,16 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // A file the app stopped writing without closing it (the app was killed) is closed here,
         // so that its sound is whole when the transcription reads it.
-        Core.repair(File(filesDir, "dictations").path, RecordingService.current?.path)
+        val dir = RecordingService.dictations(this).path
+        Core.repair(dir, RecordingService.current?.path)
+        // What was said and not transcribed yet (the app was killed, or the model came after) is
+        // transcribed now. The service is of type microphone, which needs the permission.
+        val waiting = Core.untranscribed(dir, RecordingService.current?.path).isNotEmpty()
+        if (waiting && !RecordingService.transcribing && ModelDownload.ready(this)
+            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            startForegroundService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_TRANSCRIBE))
+        }
         RecordingService.onChange = { version++ }
         version++
     }

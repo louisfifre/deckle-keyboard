@@ -29,12 +29,27 @@ android {
     }
 
     sourceSets["main"].jniLibs.directories.add("build/rustJniLibs")
+    sourceSets["main"].jniLibs.directories.add("build/emulatorOnnxRuntime")
+
+    // The native libraries are written out at install, not read from inside the APK: the AI
+    // chip loads its part of Qualcomm's runtime (the "skel" libraries) by file path, from the
+    // folder the app names to it.
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
+
+// ONNX Runtime runs the speech model. On the phone, its build with Qualcomm's QNN provider,
+// which brings Qualcomm's runtime for the AI chip (com.qualcomm.qti:qnn-runtime); it exists
+// for arm64 only. The emulator (x86_64) takes the plain build's library, copied beside the Rust core.
+val onnxRuntime = "1.29.0"
+val emulatorOnnxRuntime: Configuration by configurations.creating
+
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:$onnxRuntime")
+    emulatorOnnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntime@aar")
 }
 
 // The Rust core (rust/dictation-android) is built for each ABI the APK carries, with the NDK's
@@ -58,4 +73,11 @@ mapOf("aarch64-linux-android" to "arm64-v8a", "x86_64-linux-android" to "x86_64"
     }
     buildRust { dependsOn(buildOne) }
 }
+val copyEmulatorOnnxRuntime = tasks.register<Copy>("copyEmulatorOnnxRuntime") {
+    from(zipTree(emulatorOnnxRuntime.singleFile)) { include("jni/x86_64/libonnxruntime.so") }
+    eachFile { path = name }
+    includeEmptyDirs = false
+    into(layout.buildDirectory.dir("emulatorOnnxRuntime/x86_64"))
+}
+buildRust { dependsOn(copyEmulatorOnnxRuntime) }
 tasks.named("preBuild") { dependsOn(buildRust) }

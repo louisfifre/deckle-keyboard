@@ -82,16 +82,27 @@ class MainActivity : ComponentActivity() {
         }
         // Reading version makes the screen reload when it changes.
         val recording = RecordingService.current.also { version } != null
+        val micTaken = RecordingService.micTaken.also { version }
+        val noVoice = RecordingService.noVoice.also { version }
         val dir = RecordingService.dictations(this).path
         val text = Core.text(dir).also { version }
         val note = RecordingService.transcriptionNote.also { version }
         val modelReady = ModelDownload.ready(this).also { version }
         // The download is polled while the screen shows it: the download manager tells nothing by itself.
-        var downloaded by remember { mutableStateOf<Long?>(null) }
+        var downloaded by remember { mutableStateOf<ModelDownload.Progress?>(null) }
+        var perSecond by remember { mutableStateOf<Long?>(null) }
+        var stillSeconds by remember { mutableStateOf(0) }
         LaunchedEffect(modelReady) {
+            val seen = ArrayDeque<Long>()
             while (!modelReady) {
                 val now = ModelDownload.progress(this@MainActivity)
                 if (downloaded != null && now == null) version++ // the download ended: the model may be whole
+                if (now == null) seen.clear() else {
+                    stillSeconds = if (now.waiting == null && seen.isNotEmpty() && now.bytes == seen.last()) stillSeconds + 1 else 0
+                    seen.addLast(now.bytes)
+                    if (seen.size > 6) seen.removeFirst()
+                }
+                perSecond = if (seen.size > 1) (seen.last() - seen.first()) / (seen.size - 1) else null
                 downloaded = now
                 delay(1000)
             }
@@ -128,13 +139,16 @@ class MainActivity : ComponentActivity() {
                 } }
                 // The state in words, so that it reaches the user with colours and animations off.
                 Text(
-                    stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle),
+                    stringResource(
+                        if (refused) R.string.mic_refused else if (micTaken) R.string.mic_taken else if (noVoice) R.string.no_voice
+                        else if (recording) R.string.state_recording else R.string.state_idle
+                    ),
                     Modifier.padding(top = 16.dp, bottom = if (note == null && modelReady) 16.dp else 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                if (!modelReady) ModelRow(downloaded)
+                if (!modelReady) ModelRow(downloaded, perSecond, stillSeconds)
                 // Where the text is made and how fast: the first runs on a phone tell which engine answered.
                 if (note != null && modelReady) {
                     Text(
@@ -183,7 +197,7 @@ class MainActivity : ComponentActivity() {
      */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun ModelRow(downloaded: Long?) {
+    private fun ModelRow(downloaded: ModelDownload.Progress?, perSecond: Long?, stillSeconds: Int) {
         val total = ModelDownload.total()
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (downloaded == null) {
@@ -198,10 +212,17 @@ class MainActivity : ComponentActivity() {
                     Text(stringResource(R.string.model_download, gigabytes(total)))
                 }
             } else {
-                val share = downloaded.toFloat() / total
+                val share = downloaded.bytes.toFloat() / total
                 LinearWavyProgressIndicator(progress = { share }, Modifier.fillMaxWidth())
+                val how = when {
+                    downloaded.waiting != null -> stringResource(downloaded.waiting)
+                    stillSeconds >= 120 -> stringResource(R.string.model_still_minutes, stillSeconds / 60)
+                    stillSeconds >= 10 -> stringResource(R.string.model_still_seconds, stillSeconds)
+                    perSecond != null -> stringResource(R.string.model_moving, "%.1f".format(perSecond / 1e6))
+                    else -> null
+                }
                 Text(
-                    stringResource(R.string.model_downloading, (share * 100).toInt(), gigabytes(total)),
+                    stringResource(R.string.model_downloading, (share * 100).toInt(), gigabytes(total)) + (how?.let { "\n$it" } ?: ""),
                     Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

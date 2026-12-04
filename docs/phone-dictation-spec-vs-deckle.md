@@ -37,7 +37,7 @@ Le 30 novembre au soir, la liste, la réécoute, le son en 16 kHz et le mot « p
 1. **Le son n'est pas encore retiré.** Sans transcription, aucun texte n'est rendu : le fichier de chaque dictée reste dans le dossier privé de l'app, invisible, pour que rien ne soit perdu. Il sera supprimé une fois son texte rendu, quand la transcription existera.
 2. **Le son non protégé.** La spec, comme Deckle, veut le son et le texte gardés protégés, lisibles par toi seul. Aujourd'hui, ce sont des WAV dans le dossier de l'app. [interprétation : le dossier privé d'une app Android n'est lisible que par elle, ce qui couvre peut-être déjà la règle ; à vérifier]
 3. **La phrase d'`AGENTS.md`** qui dit que l'app « ne perd jamais une prise ». Sa nouvelle forme attend ton accord.
-4. **Ce qui manque encore** : la transcription, le découpage en énoncés, le texte prêt à coller, les derniers mots dans la notification, le geste unique, la réécriture.
+4. **Ce qui manque encore**, au 4 décembre : la réécriture, et Silero pour que seule ta voix compte. Le reste de la spec est construit et vérifié sur l'émulateur ; voir `docs/transcription-explained.md`.
 
 ## Ce qui reste à trancher
 

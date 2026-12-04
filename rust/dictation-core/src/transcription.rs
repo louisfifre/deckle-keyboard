@@ -2,10 +2,10 @@
 //! utterance, and kept beside it so that nothing is lost when the app dies.
 //!
 //! Beside `dictation-<moment>.wav` lies `dictation-<moment>.txt`, the dictation's journal: one
-//! line per utterance, `<end>\t<text>`, where `<end>` is the sample of the sound where the
-//! utterance ends. A line is written whole and synced before the next utterance starts, so the
-//! journal always says how far the text goes; after a crash, transcription starts again from
-//! there. A last line holding only the sound's last sample, with no tab, says the text is whole.
+//! line per utterance, `<end>\t<text>`, or `<end>\tpause\t<text>` when the utterance ended on a
+//! pause, where `<end>` is the sample of the sound where the utterance ends. A line is written
+//! whole and synced before the next utterance starts, so the journal always says how far the
+//! text goes; after a crash, transcription starts again from there. A last line holding only the sound's last sample, with no tab, says the text is whole.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -24,8 +24,9 @@ pub fn journal_of(sound: &Path) -> PathBuf {
 /// What the journal of a dictation holds.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Journal {
-    /// The text so far, utterances joined by a space.
+    /// The text so far, utterances joined by a space, or by a paragraph break after a pause.
     pub text: String,
+    pub pause: bool,
     /// The sample of the sound up to which the text is made.
     pub done_until: u64,
     /// Whether the last line marks the text as whole.
@@ -57,11 +58,16 @@ impl Journal {
             let Ok(end) = end.parse::<u64>() else { continue };
             journal.done_until = end;
             journal.whole = false;
+            let (pause, text) = match text.split_once('\t') {
+                Some(("pause", text)) => (true, text),
+                _ => (false, text),
+            };
             if !text.is_empty() {
                 if !journal.text.is_empty() {
-                    journal.text.push(' ');
+                    journal.text.push_str(if journal.pause { "\n\n" } else { " " });
                 }
                 journal.text.push_str(text);
+                journal.pause = pause;
             }
         }
         Ok(journal)
@@ -94,6 +100,7 @@ pub struct Transcriber {
     buffer_start: u64,
     segmenter: Segmenter,
     whole: bool,
+    pause: bool,
 }
 
 /// At most this much sound is read per step, so that a long backlog is transcribed a piece at
@@ -130,6 +137,7 @@ impl Transcriber {
             buffer_start: journal_now.done_until,
             segmenter: Segmenter::default(),
             whole: journal_now.whole,
+            pause: journal_now.pause,
         })
     }
 
@@ -188,18 +196,20 @@ impl Transcriber {
         // Tabs and line breaks would break the journal's lines.
         let text: String = text.chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect();
         let text = text.trim();
-        self.write_line(end, text)?;
+        self.write_line(end, span.pause, text)?;
         if !text.is_empty() {
             if !step.text.is_empty() {
-                step.text.push(' ');
+                step.text.push_str(if self.pause { "\n\n" } else { " " });
             }
             step.text.push_str(text);
+            self.pause = span.pause;
         }
         Ok(())
     }
 
-    fn write_line(&mut self, end: u64, text: &str) -> Result<(), String> {
-        self.write(&format!("{end}\t{text}\n"))
+    fn write_line(&mut self, end: u64, pause: bool, text: &str) -> Result<(), String> {
+        let mark = if pause { "pause\t" } else { "" };
+        self.write(&format!("{end}\t{mark}{text}\n"))
     }
 
     fn write(&mut self, line: &str) -> Result<(), String> {

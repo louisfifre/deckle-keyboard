@@ -27,7 +27,7 @@ Le fichier à installer est `dictation\build\outputs\apk\debug\dictation-debug.a
 
 ## Au premier lancement
 
-1. Mets le téléphone en Wi-Fi. Ouvre « Dictée ». Touche « Télécharger le modèle (1,3 Go) ». Le téléchargement continue même si tu fermes l'app ; sa progression est dans l'app et dans les notifications.
+1. Mets le téléphone en Wi-Fi. Ouvre « Dictée ». Touche « Télécharger le modèle (1,3 Go) ». Le téléchargement continue même si tu fermes l'app ; sa progression est dans l'app et dans les notifications. Sous la barre, une ligne dit à quelle vitesse il avance, ou pourquoi il attend : sur les données mobiles, le téléphone peut garder le gros fichier pour le Wi-Fi, et l'écran reste alors à 5 % tant qu'un Wi-Fi n'est pas là.
 2. Touche le gros bouton rond au micro, en bas.
 3. Android demande l'accès au micro : choisis « Pendant l'utilisation de l'appli ». Il demande les notifications : accepte, c'est là que se trouve le bouton « Arrêter ».
 

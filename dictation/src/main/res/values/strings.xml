@@ -31,4 +31,11 @@
     <string name="ready_title">Texte prêt</string>
     <string name="ready_text">Ouvre Dictée pour le copier.</string>
     <string name="notification_transcribing">Le texte de ta dictée se termine.</string>
+    <string name="mic_taken">Le micro est pris par un appel ou une autre app : ce qui se dit maintenant n\'est pas entendu. La dictée reprend dès qu\'il revient.</string>
+    <string name="no_voice">Aucune voix entendue pour l\'instant. La dictée continue.</string>
+    <string name="ready_recovered">Le texte de ta dictée interrompue est revenu. Ouvre Dictée pour le copier.</string>
+    <string name="ready_part_title">Texte prêt, sauf une partie</string>
+    <string name="ready_part_text">Une partie n\'est pas encore transcrite ; son son est gardé. Ouvre Dictée pour copier le reste et voir pourquoi.</string>
+    <string name="not_ready_title">Texte pas encore prêt</string>
+    <string name="not_ready_text">Le son est gardé. Ouvre Dictée pour voir pourquoi.</string>
 </resources>

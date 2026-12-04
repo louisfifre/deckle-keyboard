@@ -27,6 +27,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.time.LocalDateTime
 
+import java.util.concurrent.ConcurrentHashMap
 /**
  * Records the sound of one dictation in a foreground service of type microphone: Android keeps
  * it running with the screen locked, as long as it was started while the app was in front of
@@ -96,6 +97,11 @@ class RecordingService : Service() {
                 startForeground(1, notification(recording = false), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
                 keepAwake()
                 startTranscribing()
+    private val recorded = ConcurrentHashMap.newKeySet<File>()
+    @Volatile
+    private var madeText = false
+    @Volatile
+    private var recovered = false
             }
             else -> startRecording()
         }
@@ -111,7 +117,6 @@ class RecordingService : Service() {
         lastWords = ""
         getSystemService(NotificationManager::class.java).cancel(READY)
         val dir = dictations(this)
-        Core.clearGivenBack(dir.path)
 
         val sound = microphone() ?: run { fail(); return }
         val now = LocalDateTime.now()
@@ -135,6 +140,7 @@ class RecordingService : Service() {
 
     /** Stops the microphone; the service stays until the text of what was said is made. */
     private fun stopRecording() {
+        recorded += file
         if (!running) {
             if (!transcribing) stopSelf()
             return
@@ -146,7 +152,7 @@ class RecordingService : Service() {
         getSystemService(NotificationManager::class.java).notify(1, notification(recording = false))
         onChange?.invoke()
         DictationTile.refresh(this)
-        if (transcriber == null) stopSelf()
+        if (transcriber == null) end()
     }
 
     override fun onDestroy() {
@@ -279,7 +285,14 @@ class RecordingService : Service() {
         main.post {
             Toast.makeText(this, R.string.mic_failed, Toast.LENGTH_LONG).show()
             running = false
-            if (transcriber == null) stopSelf()
+            if (transcriber == null) end()
+        }
+    }
+
+    private fun refresh() {
+        main.post {
+            if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true))
+            onChange?.invoke()
         }
     }
 
@@ -292,7 +305,6 @@ class RecordingService : Service() {
         transcriber = Thread({
             val ended = try {
                 transcribe()
-                true
             } catch (e: Throwable) {
                 Log.e(TAG, "transcription stopped", e)
                 note(getString(R.string.transcription_failed, e.message ?: e.javaClass.simpleName))
@@ -304,8 +316,7 @@ class RecordingService : Service() {
                 // (the model would not load), the next start of the app tries again: the sound is kept.
                 if (running && ended) startTranscribing() else {
                     transcribing = false
-                    if (ended && Core.text(dictations(this).path).isNotEmpty()) tellReady()
-                    stopSelf()
+                    if (!running) end()
                 }
             }
         }, "transcription").apply { start() }
@@ -315,13 +326,18 @@ class RecordingService : Service() {
      * Makes the text of every dictation whose text is not whole, oldest first, the one being
      * recorded last, until none is left and nothing records. The model stays loaded meanwhile.
      */
-    private fun transcribe() {
+    private fun transcribe(): Boolean {
         val dir = dictations(this).path
         val modelDir = model(this)
         if (!ModelDownload.ready(this)) {
             Log.i(TAG, "transcription waits for its model")
+    private fun end() {
+        tell()
+        stopSelf()
+    }
+
             note(getString(R.string.model_missing_note))
-            return
+            return false
         }
         note(getString(R.string.model_loading))
         // Qualcomm's runtime finds the AI chip's own libraries in the folders this names.
@@ -393,6 +409,7 @@ class RecordingService : Service() {
         note(
             (if (speed > 0) getString(R.string.engine_speed, where, "%.0f".format(speed)) else where) +
                 (if (refusal.isEmpty()) "" else "\n" + getString(R.string.npu_refused, refusal))
+        return true
         )
     }
 
@@ -404,6 +421,12 @@ class RecordingService : Service() {
     /**
      * The dictation's notification. While it records: the end of its text, the newest words
      * always in view, and the stop button; on a locked screen, Android shows the words only when
+                    if (sound in recorded) {
+                        Core.clearGivenBack(dictations(this).path)
+                        madeText = true
+                    } else {
+                        recovered = true
+                    }
      * its own setting shows the content of notifications, and otherwise only that it records.
      * Once it has stopped: that the text is being finished.
      */
@@ -447,8 +470,17 @@ class RecordingService : Service() {
         return builder.build()
     }
 
-    /** The text is whole: a quiet notification says so, and opens the app where it can be copied. */
-    private fun tellReady() {
+    /**
+     * The work has ended: a quiet notification says whether the text is ready, what came back
+     * from a dictation that was stopped, and whether a part is still missing; nothing when
+     * nothing was said.
+     */
+    private fun tell() {
+        val missing = Core.untranscribed(dictations(this).path, null).isNotEmpty()
+        val made = madeText || recovered
+        if (!made && !missing) return
+        val title = getString(if (!made) R.string.not_ready_title else if (missing) R.string.ready_part_title else R.string.ready_title)
+        val text = getString(if (!made) R.string.not_ready_text else if (missing) R.string.ready_part_text else if (recovered) R.string.ready_recovered else R.string.ready_text)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(READY_CHANNEL, getString(R.string.ready_channel_name), NotificationManager.IMPORTANCE_LOW)
@@ -460,8 +492,9 @@ class RecordingService : Service() {
             READY,
             Notification.Builder(this, READY_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle(getString(R.string.ready_title))
-                .setContentText(getString(R.string.ready_text))
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()

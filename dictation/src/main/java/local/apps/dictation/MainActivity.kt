@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
         }
         // Reading version makes the screen reload when it changes.
         val recording = RecordingService.current.also { version } != null
+        val micTaken = RecordingService.micTaken.also { version }
+        val noVoice = RecordingService.noVoice.also { version }
         val dir = RecordingService.dictations(this).path
         val text = Core.text(dir).also { version }
         val note = RecordingService.transcriptionNote.also { version }
@@ -128,7 +130,10 @@ class MainActivity : ComponentActivity() {
                 } }
                 // The state in words, so that it reaches the user with colours and animations off.
                 Text(
-                    stringResource(if (refused) R.string.mic_refused else if (recording) R.string.state_recording else R.string.state_idle),
+                    stringResource(
+                        if (refused) R.string.mic_refused else if (micTaken) R.string.mic_taken else if (noVoice) R.string.no_voice
+                        else if (recording) R.string.state_recording else R.string.state_idle
+                    ),
                     Modifier.padding(top = 16.dp, bottom = if (note == null && modelReady) 16.dp else 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

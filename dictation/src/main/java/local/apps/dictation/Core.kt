@@ -2,8 +2,8 @@ package local.apps.dictation
 
 /**
  * The Rust core (library `dictation`): it writes and repairs the WAV file that keeps a
- * dictation's sound until its text exists. Every method throws [java.io.IOException] when the
- * disk refuses.
+ * dictation's sound until its text exists, makes that text with the speech model, and says what
+ * to show. Every method that touches the disk or the model throws [java.io.IOException] when it fails.
  */
 object Core {
     init {
@@ -27,4 +27,54 @@ object Core {
 
     /** Closes every dictation's file in [dir] left open by a dead app, all but [recording]. */
     external fun repair(dir: String, recording: String?)
+
+    /** The speech model's files, one per line: "<path in the model folder> <size in bytes>". */
+    external fun modelFiles(): String
+
+    /** Where the model's files are downloaded from: the URL of a file is this, "/", and its path. */
+    external fun modelUrl(): String
+
+    /** Whether every file of the model is in [dir] at its size. */
+    external fun modelComplete(dir: String): Boolean
+
+    /**
+     * Loads the model in [dir] with ONNX Runtime's [library]. With [npu], its encoder goes on the
+     * AI chip first, compiled once into [cache]; when the chip refuses, it runs on the processor.
+     * Returns its handle, valid until [freeModel].
+     */
+    external fun loadModel(library: String, dir: String, npu: Boolean, cache: String, threads: Int): Long
+
+    /** "npu" or "processor": where the encoder runs. */
+    external fun engine(model: Long): String
+
+    /** Why the AI chip was asked for and refused; empty when it was not. */
+    external fun npuRefusal(model: Long): String
+
+    /** Seconds of speech transcribed per second of work so far; 0 before the first. */
+    external fun speed(model: Long): Double
+
+    external fun freeModel(model: Long)
+
+    /** Opens the text of the dictation whose sound is [sound], where its journal stops. */
+    external fun openTranscriber(sound: String): Long
+
+    /** Transcribes the sound written since the last step; [ended] says the sound is complete. Returns the text added. */
+    external fun step(transcriber: Long, model: Long, ended: Boolean): String
+
+    /** Whether the text of the whole dictation is made. */
+    external fun isWhole(transcriber: Long): Boolean
+
+    external fun freeTranscriber(transcriber: Long)
+
+    /** The sounds in [dir] whose text is not whole, oldest first, one per line, all but [recording]. */
+    external fun untranscribed(dir: String, recording: String?): String
+
+    /** The text of every dictation kept in [dir], oldest first, one paragraph each. */
+    external fun text(dir: String): String
+
+    /** The text was copied: the sounds whose text is whole go. Returns how many went. */
+    external fun giveBack(dir: String): Int
+
+    /** A new dictation starts: the texts already given back leave the screen. */
+    external fun clearGivenBack(dir: String)
 }

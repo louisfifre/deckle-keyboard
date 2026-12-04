@@ -9,11 +9,13 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use dictation_core::{Moment, Recording};
+use dictation_core::parakeet::{self, Engine, Model};
+use dictation_core::transcription::Transcriber;
+use dictation_core::{Moment, Recording, dictations};
 use jni::errors::{Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JObject, JString};
 use jni::strings::JNIString;
-use jni::sys::{jint, jlong};
+use jni::sys::{jboolean, jdouble, jint, jlong};
 use jni::{Env, EnvUnowned, jni_mangle, jni_str};
 
 /// Hands back the value of an io result, or throws its error as an `IOException` and gives
@@ -27,6 +29,19 @@ fn or_throw<T: Default>(env: &mut Env, result: io::Result<T>) -> Result<T> {
 
 fn path_of(env: &mut Env, s: &JString) -> Result<PathBuf> {
     Ok(PathBuf::from(s.try_to_string(env)?))
+}
+
+fn optional_path(env: &mut Env, s: &JString) -> Result<Option<PathBuf>> {
+    if s.is_null() { Ok(None) } else { path_of(env, s).map(Some) }
+}
+
+/// Paths handed to Kotlin as one string, one per line (a path holds no line break).
+fn lines(paths: &[PathBuf]) -> String {
+    paths.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n")
+}
+
+fn io_error(message: String) -> io::Error {
+    io::Error::other(message)
 }
 
 #[jni_mangle("local.apps.dictation.Core")]
@@ -114,6 +129,173 @@ pub fn repair<'l>(
         let recording = if recording.is_null() { None } else { Some(path_of(env, &recording)?) };
         let repaired = dictation_core::repair(&dir, recording.as_deref().map(Path::new));
         or_throw(env, repaired)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+// ── The speech model ─────────────────────────────────────────────────────────────────────────
+
+/// The model's files, one per line: "<path in the folder> <size in bytes>".
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn modelFiles<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>) -> JString<'l> {
+    env.with_env(|env| {
+        let files: Vec<String> = parakeet::MODEL_FILES.iter().map(|(p, s)| format!("{p} {s}")).collect();
+        JString::from_str(env, files.join("\n"))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn modelUrl<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>) -> JString<'l> {
+    env.with_env(|env| JString::from_str(env, parakeet::MODEL_URL)).resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn modelComplete<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) -> jboolean {
+    env.with_env(|env| Result::Ok(parakeet::is_complete(&path_of(env, &dir)?))).resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn loadModel<'l>(
+    mut env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+    library: JString<'l>,
+    dir: JString<'l>,
+    npu: jboolean,
+    cache: JString<'l>,
+    threads: jint,
+) -> jlong {
+    env.with_env(|env| {
+        let (library, dir, cache) = (path_of(env, &library)?, path_of(env, &dir)?, path_of(env, &cache)?);
+        let loaded = Model::load(&library, &dir, npu, &cache, threads.max(1) as usize)
+            .map(|m| Box::into_raw(Box::new(m)) as jlong)
+            .map_err(io_error);
+        or_throw(env, loaded)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// "npu" or "processor".
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn engine<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) -> JString<'l> {
+    env.with_env(|env| {
+        // SAFETY: a model handle comes from `loadModel` and stays valid until `freeModel`;
+        // Kotlin uses it from one thread at a time, and never after `freeModel`.
+        let model = unsafe { &*(model as *const Model) };
+        JString::from_str(env, if model.engine() == Engine::Npu { "npu" } else { "processor" })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Why the AI chip was asked for and refused; empty when it was not.
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn npuRefusal<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) -> JString<'l> {
+    env.with_env(|env| {
+        // SAFETY: as in `engine`.
+        let model = unsafe { &*(model as *const Model) };
+        JString::from_str(env, model.npu_refusal().unwrap_or(""))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Seconds of speech per second of work so far.
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn speed<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) -> jdouble {
+    env.with_env(|_| {
+        // SAFETY: as in `engine`.
+        let model = unsafe { &*(model as *const Model) };
+        Result::Ok(model.speed())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn freeModel<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) {
+    env.with_env(|_| {
+        // SAFETY: the handle comes from `loadModel`; Kotlin never uses it again.
+        drop(unsafe { Box::from_raw(model as *mut Model) });
+        Result::Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+// ── The text of a dictation ──────────────────────────────────────────────────────────────────
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: JString<'l>) -> jlong {
+    env.with_env(|env| {
+        let sound = path_of(env, &sound)?;
+        let opened = Transcriber::open(&sound).map(|t| Box::into_raw(Box::new(t)) as jlong);
+        or_throw(env, opened)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// One step: the text it added (empty when none). `ended` says the sound is complete.
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn step<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong, model: jlong, ended: jboolean) -> JString<'l> {
+    env.with_env(|env| {
+        // SAFETY: both handles come from `openTranscriber` and `loadModel` and stay valid until
+        // freed; Kotlin uses them from its one transcription thread.
+        let (transcriber, model) = unsafe { (&mut *(transcriber as *mut Transcriber), &mut *(model as *mut Model)) };
+        let stepped = transcriber.step(model, ended).map(|s| s.text).map_err(io_error);
+        let text = or_throw(env, stepped)?;
+        JString::from_str(env, text)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn isWhole<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong) -> jboolean {
+    env.with_env(|_| {
+        // SAFETY: as in `step`.
+        let transcriber = unsafe { &*(transcriber as *const Transcriber) };
+        Result::Ok(transcriber.whole())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn freeTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong) {
+    env.with_env(|_| {
+        // SAFETY: the handle comes from `openTranscriber`; Kotlin never uses it again.
+        drop(unsafe { Box::from_raw(transcriber as *mut Transcriber) });
+        Result::Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+// ── The dictations kept ──────────────────────────────────────────────────────────────────────
+
+/// The sounds whose text is not whole, oldest first, one per line, all but `recording`.
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn untranscribed<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>, recording: JString<'l>) -> JString<'l> {
+    env.with_env(|env| {
+        let (dir, recording) = (path_of(env, &dir)?, optional_path(env, &recording)?);
+        JString::from_str(env, lines(&dictations::untranscribed(&dir, recording.as_deref())))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn text<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) -> JString<'l> {
+    env.with_env(|env| {
+        let dir = path_of(env, &dir)?;
+        JString::from_str(env, dictations::text(&dir))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn giveBack<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) -> jint {
+    env.with_env(|env| Result::Ok(dictations::give_back(&path_of(env, &dir)?) as jint)).resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn clearGivenBack<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) {
+    env.with_env(|env| {
+        dictations::clear_given_back(&path_of(env, &dir)?);
+        Result::Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

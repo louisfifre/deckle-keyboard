@@ -131,6 +131,11 @@ impl Transcriber {
         &self.sound
     }
 
+    /// Whether the text of the whole dictation is made.
+    pub fn whole(&self) -> bool {
+        self.whole
+    }
+
     /// Reads the sound written since the last step, and transcribes each utterance it ends.
     /// `ended` says the sound is complete: its last utterance is then transcribed too, and the
     /// text marked whole.

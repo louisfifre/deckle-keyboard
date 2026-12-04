@@ -135,19 +135,14 @@ pub fn repair<'l>(
 
 // ── The speech model ─────────────────────────────────────────────────────────────────────────
 
-/// The model's files, one per line: "<path in the folder> <size in bytes>".
+/// The model's files, one per line: "<path in the folder> <size in bytes> <url>".
 #[jni_mangle("local.apps.dictation.Core")]
 pub fn modelFiles<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>) -> JString<'l> {
     env.with_env(|env| {
-        let files: Vec<String> = parakeet::MODEL_FILES.iter().map(|(p, s)| format!("{p} {s}")).collect();
+        let files: Vec<String> = parakeet::MODEL_FILES.iter().map(|(p, s)| format!("{p} {s} {}", parakeet::url_of(p))).collect();
         JString::from_str(env, files.join("\n"))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
-}
-
-#[jni_mangle("local.apps.dictation.Core")]
-pub fn modelUrl<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>) -> JString<'l> {
-    env.with_env(|env| JString::from_str(env, parakeet::MODEL_URL)).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[jni_mangle("local.apps.dictation.Core")]

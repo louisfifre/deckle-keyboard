@@ -28,11 +28,8 @@ object Core {
     /** Closes every dictation's file in [dir] left open by a dead app, all but [recording]. */
     external fun repair(dir: String, recording: String?)
 
-    /** The speech model's files, one per line: "<path in the model folder> <size in bytes>". */
+    /** The speech model's files, one per line: "<path in the model folder> <size in bytes> <url>". */
     external fun modelFiles(): String
-
-    /** Where the model's files are downloaded from: the URL of a file is this, "/", and its path. */
-    external fun modelUrl(): String
 
     /** Whether every file of the model is in [dir] at its size. */
     external fun modelComplete(dir: String): Boolean

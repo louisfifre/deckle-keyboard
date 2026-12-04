@@ -239,7 +239,7 @@ try {
     function Install-Model {
         Open-App
         if ($ModelDir) {
-            foreach ($line in (Get-Content "$root\rust\dictation-core\src\parakeet.rs" | Select-String '^\s*\("([^"]+)", ([\d_]+)\),' )) {
+            foreach ($line in (Get-Content "$root\rust\dictation-core\src\parakeet.rs" | Select-String '^\s*\("([^"]+)", ([\d_]+)\),?' )) {
                 $path, $size = $line.Matches[0].Groups[1].Value, [long]($line.Matches[0].Groups[2].Value -replace '_', '')
                 if ((Shell "stat -c %s $modelOnPhone/$path 2>/dev/null").Trim() -ne "$size") {
                     Shell "mkdir -p $modelOnPhone/$(Split-Path $path -Parent)" | Out-Null

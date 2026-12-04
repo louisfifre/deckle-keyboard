@@ -31,13 +31,20 @@ pub const MODEL_URL: &str =
 
 /// The files the model needs, by their path in the repository and in the model folder, with
 /// their exact size: a file of another size is not the model's.
-pub const MODEL_FILES: [(&str, u64); 5] = [
+pub const MODEL_FILES: [(&str, u64); 6] = [
     ("vocab.txt", 93_939),
     ("nemo128.onnx", 139_764),
     ("fp16/encoder-model.fp16.onnx", 1_218_170_745),
     ("fp32/decoder_joint-model.onnx", 9_296),
     ("fp32/decoder_joint-model.onnx.data", 72_514_072),
+    ("silero_vad.onnx", 2_327_524),
 ];
+
+pub const SILERO_URL: &str = "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/src/silero_vad/data/silero_vad.onnx";
+
+pub fn url_of(path: &str) -> String {
+    if path == "silero_vad.onnx" { SILERO_URL.to_string() } else { format!("{MODEL_URL}/{path}") }
+}
 
 /// Whether every file of the model is in `dir` at its size.
 pub fn is_complete(dir: &Path) -> bool {
@@ -51,6 +58,10 @@ const FIXED_MEL_COLUMNS: usize = (MAX_SPAN_FRAMES as usize * FRAME_MS as usize) 
 /// The most tokens the decoder emits on one encoder frame before it moves on, as onnx-asr does:
 /// without it, a step that never jumps would loop forever.
 const MAX_TOKENS_PER_FRAME: usize = 10;
+
+const VOICE_WINDOW: usize = 512;
+const VOICE_CONTEXT: usize = 64;
+const VOICE_THRESHOLD: f32 = 0.2;
 
 /// Which engine runs the encoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +91,7 @@ pub struct Model {
     preprocessor: Session,
     encoder: Session,
     decoder: Session,
+    voice: Session,
     vocabulary: Vocabulary,
     engine: Engine,
     npu_refusal: Option<String>,
@@ -115,6 +127,7 @@ impl Model {
             preprocessor: on_processor(&dir.join("nemo128.onnx"))?,
             encoder,
             decoder: on_processor(&dir.join("fp32/decoder_joint-model.onnx"))?,
+            voice: on_processor(&dir.join("silero_vad.onnx"))?,
             vocabulary: Vocabulary::read(&dir.join("vocab.txt"))?,
             engine,
             npu_refusal,
@@ -144,11 +157,37 @@ impl Model {
             return Ok(String::new());
         }
         let started = Instant::now();
+        if !self.speaks(samples).map_err(|e| format!("voice detection: {e}"))? {
+            self.speech_seconds += samples.len() as f64 / f64::from(MODEL_RATE);
+            self.work_seconds += started.elapsed().as_secs_f64();
+            return Ok(String::new());
+        }
         let frames = self.encode(samples).map_err(|e| format!("encoder: {e}"))?;
         let tokens = self.decode(&frames).map_err(|e| format!("decoder: {e}"))?;
         self.speech_seconds += samples.len() as f64 / f64::from(MODEL_RATE);
         self.work_seconds += started.elapsed().as_secs_f64();
         Ok(self.vocabulary.text(&tokens))
+    }
+
+    pub fn speaks(&mut self, samples: &[f32]) -> ort::Result<bool> {
+        let mut state = vec![0f32; 2 * 128];
+        let mut context = vec![0f32; VOICE_CONTEXT];
+        for window in samples.chunks(VOICE_WINDOW) {
+            let mut input = context.clone();
+            input.extend_from_slice(window);
+            input.resize(VOICE_CONTEXT + VOICE_WINDOW, 0.0);
+            context = input[input.len() - VOICE_CONTEXT..].to_vec();
+            let out = self.voice.run(ort::inputs![
+                "input" => Tensor::from_array(([1usize, input.len()], input))?,
+                "state" => Tensor::from_array(([2usize, 1, 128], state))?,
+                "sr" => Tensor::from_array(((), vec![i64::from(MODEL_RATE)]))?,
+            ])?;
+            if out["output"].try_extract_tensor::<f32>()?.1[0] >= VOICE_THRESHOLD {
+                return Ok(true);
+            }
+            state = out["stateN"].try_extract_tensor::<f32>()?.1.to_vec();
+        }
+        Ok(false)
     }
 
     /// The encoder frames of the sound, each 1024 values.

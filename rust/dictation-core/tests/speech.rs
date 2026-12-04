@@ -114,3 +114,26 @@ fn a_dictation_cut_in_the_middle_goes_on_where_its_text_stops() {
     eprintln!("{count} words, {edits} edits, {missing} missing after the restart");
     assert!(missing * 100 <= count, "more than 1 % of the words are missing");
 }
+
+#[test]
+fn noise_without_a_voice_is_not_taken_for_speech() {
+    let Some(mut s) = setup("noise") else { return };
+    let mut seed = 7u32;
+    let noise: Vec<f32> = (0..3 * 16_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 * 0.2 - 0.1
+        })
+        .collect();
+    assert!(!s.model.speaks(&noise).unwrap());
+    assert_eq!(s.model.transcribe(&noise).unwrap(), "");
+}
+
+#[test]
+fn a_voice_is_taken_for_speech() {
+    let Some(mut s) = setup("voice") else { return };
+    let rate = dictation_core::wav::rate(&s.speech).unwrap();
+    let samples = dictation_core::wav::read_samples(&s.speech, u64::from(rate), 5 * rate as usize).unwrap();
+    let speech = dictation_core::resample::to_model_rate(&samples, rate);
+    assert!(s.model.speaks(&speech).unwrap());
+}

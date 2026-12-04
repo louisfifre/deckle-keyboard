@@ -16,6 +16,7 @@ pub mod resample;
 pub mod segmenter;
 pub mod transcription;
 
+use crate::segmenter::{Segmenter, FRAME_MS};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -52,6 +53,9 @@ impl Moment {
 pub struct Recording {
     file: File,
     path: PathBuf,
+    segmenter: Segmenter,
+    frame_samples: usize,
+    pending: Vec<i16>,
 }
 
 impl Recording {
@@ -65,7 +69,8 @@ impl Recording {
         // The header carries the rate, without which the sound cannot be read: it reaches the
         // disk before any sound, even if the phone dies a second later.
         file.sync_all()?;
-        Ok(Recording { file, path })
+        let frame_samples = (sample_rate * FRAME_MS / 1000) as usize;
+        Ok(Recording { file, path, segmenter: Segmenter::default(), frame_samples, pending: Vec::new() })
     }
 
     pub fn path(&self) -> &Path {
@@ -74,12 +79,25 @@ impl Recording {
 
     /// Writes the bytes to the file at once (no buffer between the sound and the disk).
     pub fn append(&mut self, sound: &[u8]) -> io::Result<()> {
-        self.file.write_all(sound)
+        self.file.write_all(sound)?;
+        if !self.segmenter.heard_voice() && self.frame_samples > 0 {
+            self.pending.extend(sound.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
+            let whole = self.pending.len() / self.frame_samples * self.frame_samples;
+            for frame in self.pending[..whole].chunks_exact(self.frame_samples) {
+                self.segmenter.push(Segmenter::level_db(frame));
+            }
+            self.pending.drain(..whole);
+        }
+        Ok(())
+    }
+
+    pub fn heard_voice(&self) -> bool {
+        self.segmenter.heard_voice()
     }
 
     /// Ends the recording: writes the real length into the header.
     pub fn finish(self) -> io::Result<()> {
-        let Recording { file, path } = self;
+        let Recording { file, path, .. } = self;
         drop(file);
         wav::close(&path)
     }

@@ -22,6 +22,8 @@ object Core {
     /** Writes the first [length] bytes of [sound] at the end of the file. */
     external fun append(handle: Long, sound: ByteArray, length: Int)
 
+    external fun heardVoice(handle: Long): Boolean
+
     /** Writes the real length into the file's header and frees [handle]. */
     external fun finish(handle: Long)
 

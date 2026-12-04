@@ -106,6 +106,15 @@ pub fn append<'l>(
 }
 
 #[jni_mangle("local.apps.dictation.Core")]
+pub fn heardVoice<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, handle: jlong) -> jboolean {
+    env.with_env(|_| {
+        let recording = unsafe { &*(handle as *const Recording) };
+        Result::Ok(recording.heard_voice())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
 pub fn finish<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, handle: jlong) {
     env.with_env(|env| {
         // SAFETY: a handle comes from `start` and stays valid until `finish`, which takes

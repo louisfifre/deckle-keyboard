@@ -71,11 +71,12 @@ pub struct Segmenter {
     /// No span starts before this frame: the end of the last one.
     free_from: u64,
     open: Option<Open>,
+    heard: bool,
 }
 
 impl Default for Segmenter {
     fn default() -> Self {
-        Segmenter { levels: VecDeque::with_capacity(BACKGROUND_FRAMES), next: 0, free_from: 0, open: None }
+        Segmenter { levels: VecDeque::with_capacity(BACKGROUND_FRAMES), next: 0, free_from: 0, open: None, heard: false }
     }
 }
 
@@ -109,6 +110,7 @@ impl Segmenter {
         if voiced {
             open.last_voiced = frame;
             open.voiced += 1;
+            self.heard |= open.voiced >= MIN_VOICED_FRAMES;
         }
         let speech = open.last_voiced + 1 - open.start;
         if frame - open.last_voiced >= wait_for(speech) {
@@ -118,6 +120,10 @@ impl Segmenter {
             return self.cut_at_quietest(frame);
         }
         None
+    }
+
+    pub fn heard_voice(&self) -> bool {
+        self.heard
     }
 
     /// Ends the open span with what was pushed so far, at the end of the sound.

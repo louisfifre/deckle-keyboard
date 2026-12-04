@@ -117,3 +117,32 @@ fn a_second_dictation_in_the_same_second_does_not_overwrite_the_first() {
 fn a_dictation_is_named_by_its_start() {
     assert_eq!(moment().file_name(), "dictation-2026-11-30T16-21-31.wav");
 }
+
+#[test]
+fn a_recording_hears_a_voice_only_when_one_speaks() {
+    let dir = Dir::new("heard-voice");
+    let mut rec = Recording::start(dir.path(), moment(), 16_000).unwrap();
+    let mut seed = 1u32;
+    let quiet: Vec<u8> = (0..48_000)
+        .flat_map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (((seed >> 16) % 41) as i16 - 20).to_le_bytes()
+        })
+        .collect();
+    for chunk in quiet.chunks(3200) {
+        rec.append(chunk).unwrap();
+    }
+    assert!(!rec.heard_voice());
+
+    let tone: Vec<u8> = (0..16_000)
+        .flat_map(|i| {
+            let phase = 2.0 * std::f64::consts::PI * 440.0 * i as f64 / 16_000.0;
+            ((8000.0 * phase.sin()) as i16).to_le_bytes()
+        })
+        .collect();
+    for chunk in tone.chunks(3200) {
+        rec.append(chunk).unwrap();
+    }
+    assert!(rec.heard_voice());
+    rec.finish().unwrap();
+}

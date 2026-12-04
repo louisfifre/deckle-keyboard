@@ -60,7 +60,9 @@ Le découpage lit le niveau du son, 50 ms à la fois. Ce n'est pas un modèle.
 - **Un silence de 2 s ferme un énoncé court.** Une hésitation ne coupe donc pas une phrase. Au-delà de 15 s d'énoncé, l'attente raccourcit, jusqu'à 0,5 s à 28 s.
 - **Un énoncé ne dépasse jamais 30 s.** S'il y arrive sans silence, il est coupé à son moment le plus calme dans ses 8 dernières secondes. C'est la limite de la puce, et ce qui garde la mémoire stable sur trois heures.
 
-Deckle découpe avec un seuil calibré sur ta voix, puis rogne chaque énoncé avec le modèle Silero. Le téléphone n'a pas encore de calibrage ni Silero : c'est une prochaine étape. [établi : lu dans le code de Deckle]
+Deckle découpe avec un seuil calibré sur ta voix, puis rogne chaque énoncé avec le modèle Silero. [établi : lu dans le code de Deckle]
+
+Le téléphone se sert de Silero autrement : comme une porte, pas comme des ciseaux. Silero écoute l'énoncé par fenêtres de 32 ms. S'il n'entend de voix dans aucune, l'énoncé n'est pas transcrit : une toux ou un frottement ne devient plus un mot inventé. S'il en entend dans une seule, l'énoncé est transcrit en entier, sans rien rogner. Le seuil est bas exprès, 0,2 au lieu des 0,5 de Deckle : un énoncé rejeté à tort perdrait des mots, une fausse alarme ne coûte qu'un mot parasite. Silero est le même fichier que celui de Deckle, téléchargé avec le modèle (2,3 Mo). Le téléphone n'a pas de calibrage sur ta voix. [établi sur le PC : un bruit blanc est rejeté, une voix passe, et la longue dictée garde tous ses mots ; à mesurer sur tes vraies dictées, voix dans la poche comprise]
 
 ## Rien ne se perd
 
@@ -77,7 +79,7 @@ Deckle découpe avec un seuil calibré sur ta voix, puis rogne chaque énoncé a
 
 ## Ce qui reste à faire
 
-La réécriture, dernière fonction de la spec : il faut d'abord choisir quel modèle de langue la fait, et où. Pour le découpage : Silero, comme Deckle.
+La réécriture, dernière fonction de la spec : il faut d'abord choisir quel modèle de langue la fait, et où.
 
 ## Ce qui a été vérifié, et où
 

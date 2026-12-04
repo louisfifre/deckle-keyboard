@@ -1,6 +1,6 @@
 # Refaire les vérifications sur l'émulateur, filmées
 
-Une commande refait les sept vérifications de l'app sur le téléphone simulé, et filme l'écran pendant chacune. Elle sert après chaque changement de l'app : tu vois ce qui s'est passé, sans lancer l'émulateur toi-même.
+Une commande refait les huit vérifications de l'app sur le téléphone simulé, et filme l'écran pendant chacune. Elle sert après chaque changement de l'app : tu vois ce qui s'est passé, sans lancer l'émulateur toi-même.
 
 ## La commande
 
@@ -27,6 +27,7 @@ Un dossier `checks/<date et heure>/`, que git ignore. Pour chaque vérification,
 | `stop-from-notification` | Commencer, 8 s, Arrêter dans la notification | l'en-tête du fichier dit sa vraie longueur, et le service ne tourne plus |
 | `stop-from-app` | Commencer, 6 s, Arrêter dans l'app | idem |
 | `killed-mid-dictation` | Commencer, 10 s, tuer l'app, la rouvrir | le fichier garde les 10 s avec un en-tête à zéro, puis l'en-tête est réparé à la réouverture, au même nombre de mesures par seconde |
+| `quick-settings-tile` | ajouter la tuile « Dictée » aux réglages rapides, éteindre et rallumer l'écran sur le verrouillage, toucher la tuile, puis la toucher de nouveau | la première touche lance la dictée depuis l'écran verrouillé, la seconde l'arrête, et le son a été écrit entre les deux |
 | `long-dictation-locked` | jouer comme micro une dictée de près de neuf minutes (voir plus bas), Commencer, éteindre l'écran et forcer la veille profonde pendant toute la dictée, rallumer, Arrêter | la veille était profonde, le texte est complet, il s'affiche, et il garde les mots dits : au plus 1 % de mots manquants et 8 % de mots faux ou manquants ; le résultat donne aussi le temps entre l'arrêt et le texte complet, la ligne qui dit où le texte s'est fait et à quelle vitesse, et le texte lui-même |
 | `killed-mid-transcription` | la même dictée, Commencer, 150 s, tuer l'app, la rouvrir | avant la réouverture, le texte n'est pas complet ; après, il l'est, il commence par le texte d'avant (rien perdu, rien doublé), et il garde les mots dits pendant les 150 s |
 

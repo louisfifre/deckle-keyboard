@@ -69,9 +69,15 @@ Deckle découpe avec un seuil calibré sur ta voix, puis rogne chaque énoncé a
 - **Après un arrêt brutal**, l'app relit le journal et reprend au dernier endroit écrit. Une ligne coupée par l'arrêt est ignorée, puis refaite.
 - **Le son part quand le texte est rendu.** Il reste tant que son texte n'est pas complet. Une fois complet, il part quand tu touches « Tout copier ». Le texte, lui, reste à l'écran jusqu'à la dictée suivante, pour que tu puisses le recopier si la première copie s'est perdue.
 
+## Tes derniers mots, et le geste unique
+
+**La notification montre la fin de ton texte** pendant la dictée : les mots les plus récents restent visibles, les plus anciens sortent par la gauche. Sur l'écran verrouillé, Android ne montre ces mots que si son propre réglage montre le contenu des notifications ; sinon, il dit seulement que l'app enregistre. La notification est d'importance normale, pour être dépliée et lisible d'un coup d'œil, mais sans son ni vibration : rien ne te presse. Quand le texte est complet, une notification discrète dit « Texte prêt ».
+
+**Une tuile « Dictée » des réglages rapides** lance et arrête la dictée, depuis n'importe quel écran, verrouillé compris. Pour l'ajouter : tire deux fois du haut de l'écran, touche le crayon, puis fais glisser « Dictée » parmi les tuiles. Android n'ouvre le micro que pour une app que tu vois : la tuile ouvre donc une fenêtre vide une fraction de seconde, qui lance la dictée et se ferme. Tu restes où tu étais.
+
 ## Ce qui reste à faire
 
-Dans l'ordre de la spec : tes derniers mots dans la notification ; le geste unique (une tuile des réglages rapides) ; la réécriture. Et pour le découpage : Silero, comme Deckle.
+La réécriture, dernière fonction de la spec : il faut d'abord choisir quel modèle de langue la fait, et où. Pour le découpage : Silero, comme Deckle.
 
 ## Ce qui a été vérifié, et où
 

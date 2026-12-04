@@ -1,6 +1,6 @@
 # Refaire les vérifications sur l'émulateur, filmées
 
-Une commande refait les cinq vérifications de l'app sur le téléphone simulé, et filme l'écran pendant chacune. Elle sert après chaque changement de l'app : tu vois ce qui s'est passé, sans lancer l'émulateur toi-même.
+Une commande refait les sept vérifications de l'app sur le téléphone simulé, et filme l'écran pendant chacune. Elle sert après chaque changement de l'app : tu vois ce qui s'est passé, sans lancer l'émulateur toi-même.
 
 ## La commande
 
@@ -10,11 +10,11 @@ Dans PowerShell, à la racine du dépôt :
 .\scripts\check-on-emulator.ps1
 ```
 
-Elle construit l'APK, démarre l'émulateur `phone37` sans fenêtre et toujours avec `-no-audio` (le micro du PC n'est jamais ouvert), installe l'app, fait les vérifications, puis éteint l'émulateur. Compte environ trois minutes. Elle refuse de tourner si un émulateur tourne déjà : elle ne peut pas savoir s'il a été lancé sans le son du PC. Ferme-le d'abord.
+Elle construit l'APK, démarre l'émulateur `phone37` sans fenêtre et toujours avec `-no-audio` (le micro du PC n'est jamais ouvert), installe l'app, fait les vérifications, puis éteint l'émulateur. Compte environ vingt minutes : la longue dictée dure à elle seule près de neuf minutes, parce qu'elle est jouée en temps réel. Elle refuse de tourner si un émulateur tourne déjà : elle ne peut pas savoir s'il a été lancé sans le son du PC. Ferme-le d'abord.
 
-Deux options : `-SkipBuild` reprend l'APK déjà construit ; `-Avd <nom>` prend un autre téléphone simulé.
+Trois options : `-SkipBuild` reprend l'APK déjà construit ; `-Avd <nom>` prend un autre téléphone simulé ; `-ModelDir <dossier>` pousse le modèle de parole depuis un dossier du PC qui contient ses fichiers (ceux de `MODEL_FILES` dans `rust/dictation-core/src/parakeet.rs`). Sans `-ModelDir`, si l'émulateur n'a pas encore le modèle, le script touche « Télécharger le modèle » et attend que l'app l'ait fait venir : c'est le vrai chemin, mais l'émulateur télécharge lentement (environ 1,5 Mo par seconde le 4 décembre, soit un quart d'heure). Le modèle reste ensuite dans l'émulateur d'une fois sur l'autre.
 
-Ce qu'il faut sur la machine : l'atelier de `docs/workshop-setup.md`, émulateur compris. Rien d'autre : la vidéo vient de `screenrecord`, l'enregistreur d'écran d'Android, piloté par `adb`.
+Ce qu'il faut sur la machine : l'atelier de `docs/workshop-setup.md`, émulateur compris, et la voix française de Windows (« Microsoft Hortense », livrée avec Windows en français). Rien d'autre : la vidéo vient de `screenrecord`, l'enregistreur d'écran d'Android, piloté par `adb`.
 
 ## Ce qu'elle laisse
 
@@ -27,8 +27,18 @@ Un dossier `checks/<date et heure>/`, que git ignore. Pour chaque vérification,
 | `stop-from-notification` | Commencer, 8 s, Arrêter dans la notification | l'en-tête du fichier dit sa vraie longueur, et le service ne tourne plus |
 | `stop-from-app` | Commencer, 6 s, Arrêter dans l'app | idem |
 | `killed-mid-dictation` | Commencer, 10 s, tuer l'app, la rouvrir | le fichier garde les 10 s avec un en-tête à zéro, puis l'en-tête est réparé à la réouverture, au même nombre de mesures par seconde |
+| `long-dictation-locked` | jouer comme micro une dictée de près de neuf minutes (voir plus bas), Commencer, éteindre l'écran et forcer la veille profonde pendant toute la dictée, rallumer, Arrêter | la veille était profonde, le texte est complet, il s'affiche, et il garde les mots dits : au plus 1 % de mots manquants et 8 % de mots faux ou manquants ; le résultat donne aussi le temps entre l'arrêt et le texte complet, la ligne qui dit où le texte s'est fait et à quelle vitesse, et le texte lui-même |
+| `killed-mid-transcription` | la même dictée, Commencer, 150 s, tuer l'app, la rouvrir | avant la réouverture, le texte n'est pas complet ; après, il l'est, il commence par le texte d'avant (rien perdu, rien doublé), et il garde les mots dits pendant les 150 s |
 
 Chaque résultat donne aussi le nombre de mesures par seconde écrit dans l'en-tête : c'est celui que le micro a donné.
+
+## La dictée de test
+
+L'émulateur n'a pas de voix. Le script fabrique donc une dictée avec la voix française de Windows : chaque paragraphe de `scripts/fixtures/long-dictation.fr.txt` (un texte écrit pour l'occasion, 1 086 mots), puis une pause de 0,8 à 45 secondes, à 48 000 mesures par seconde comme le micro d'un téléphone, avec un léger souffle pour que les pauses ne soient pas un silence parfait. Il la pose dans le dossier privé de l'app sous le nom `test-microphone.wav`. Une app de débogage qui trouve ce fichier le joue à la place du micro, au rythme réel ; seul `adb` peut l'y mettre, et le script l'efface à la fin. Tout le reste est le vrai chemin : enregistrement, découpage, transcription, écran.
+
+La voix de synthèse a ses homophones : « ma sûre » pour « ma sœur », « au tout » pour « au bout ». D'où la marge de 8 % de mots faux ; les mots manquants, eux, restent sous 1 %.
+
+L'émulateur n'a pas de puce d'IA : la transcription y tourne sur le processeur, après le refus de la puce. La ligne sous le bouton le dit, avec la raison du refus.
 
 Pendant la veille, la vidéo est noire : l'écran est éteint, il n'y a rien à filmer. La preuve que le son continue est dans le `.txt`.
 

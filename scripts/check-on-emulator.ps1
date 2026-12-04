@@ -260,9 +260,9 @@ try {
     # The newest dictation's journal: its text, and whether it is whole (its last line has no text).
     function Get-Text {
         $name = (Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_ -like '*.wav' } | Select-Object -First 1
-        $journal = (Shell "run-as $pkg cat files/dictations/$($name.Trim() -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_ -match "`t" }
-        $text = ($journal | ForEach-Object { ($_ -split "`t", 2)[1].Trim() } | Where-Object { $_ }) -join ' '
-        [pscustomobject]@{ Name = $name.Trim(); Text = $text; Whole = [bool]($journal -and $journal[-1] -match "`t\s*$") }
+        $journal = (Shell "run-as $pkg cat files/dictations/$($name.Trim() -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() }
+        $text = ($journal | Where-Object { $_ -match "`t" } | ForEach-Object { ($_ -split "`t", 2)[1].Trim() } | Where-Object { $_ }) -join ' '
+        [pscustomobject]@{ Name = $name.Trim(); Text = $text; Whole = [bool]($journal -and $journal[-1].Trim() -match '^\d+$') }
     }
     function Wait-Whole([int]$seconds) {
         $started = Get-Date

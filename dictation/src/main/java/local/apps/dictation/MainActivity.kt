@@ -14,17 +14,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
@@ -51,9 +55,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * The frame of the dictations' text, with a button that copies it all, and under it the large
- * round button that starts and stops a dictation. While the speech model is missing, a button
- * fetches it, and the download shows its progress.
+ * The frame of the dictations' text, with a button that copies it all in its corner, and under
+ * it the round button that starts and stops a dictation. Nothing else is written on the screen:
+ * when the app has something to tell, a symbol shows in the frame's other corner, and a touch
+ * says it in words. While the speech model is missing, a button fetches it, and the download
+ * shows its progress.
  */
 class MainActivity : ComponentActivity() {
 
@@ -86,7 +92,10 @@ class MainActivity : ComponentActivity() {
         val noVoice = RecordingService.noVoice.also { version }
         val dir = RecordingService.dictations(this).path
         val text = Core.text(dir).also { version }
-        val note = RecordingService.transcriptionNote.also { version }
+        // What the app has to tell, the most pressing first; null most of the time.
+        val notice = if (refused) getString(R.string.mic_refused) else if (micTaken) getString(R.string.mic_taken)
+            else if (noVoice) getString(R.string.no_voice) else RecordingService.notice.also { version }
+        var noticeOpen by remember { mutableStateOf(false) }
         val modelReady = ModelDownload.ready(this).also { version }
         // The download is polled while the screen shows it: the download manager tells nothing by itself.
         var downloaded by remember { mutableStateOf<ModelDownload.Progress?>(null) }
@@ -122,8 +131,15 @@ class MainActivity : ComponentActivity() {
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 ) { Column {
-                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.text_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Row(Modifier.padding(horizontal = 4.dp).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // A symbol only while there is something to tell. A touch opens a dialog, not a
+                        // tooltip: Material 3 keeps tooltips for what can be missed.
+                        if (notice != null) {
+                            IconButton(onClick = { noticeOpen = true }) {
+                                Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
                         // Android 13 and later confirm a copy themselves: the app adds no message of its own.
                         TextButton(onClick = { copy(text); Core.giveBack(dir) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
                     }
@@ -131,35 +147,21 @@ class MainActivity : ComponentActivity() {
                     val scroll = rememberScrollState()
                     LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
                     Text(
-                        text.ifEmpty { stringResource(R.string.no_text) },
+                        text,
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
                 } }
-                // The state in words, so that it reaches the user with colours and animations off.
-                Text(
-                    stringResource(
-                        if (refused) R.string.mic_refused else if (micTaken) R.string.mic_taken else if (noVoice) R.string.no_voice
-                        else if (recording) R.string.state_recording else R.string.state_idle
-                    ),
-                    Modifier.padding(top = 16.dp, bottom = if (note == null && modelReady) 16.dp else 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                if (!modelReady) ModelRow(downloaded, perSecond, stillSeconds)
-                // Where the text is made and how fast: the first runs on a phone tell which engine answered.
-                if (note != null && modelReady) {
-                    Text(
-                        note,
-                        Modifier.padding(bottom = 16.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                if (noticeOpen && notice != null) {
+                    AlertDialog(
+                        onDismissRequest = { noticeOpen = false },
+                        confirmButton = { TextButton(onClick = { noticeOpen = false }) { Text(stringResource(R.string.notice_close)) } },
+                        text = { Text(notice) },
                     )
                 }
-                // Extra large filled icon button (136 dp), low on the screen to be in reach of the thumb.
+                Spacer(Modifier.height(16.dp))
+                if (!modelReady) ModelRow(downloaded, perSecond, stillSeconds)
+                // Large filled icon button (96 dp), low on the screen to be in reach of the thumb.
                 // Round with the microphone when it would start; square with the stop sign while it records,
                 // as a selected toggle icon button turns square.
                 FilledIconButton(
@@ -174,16 +176,16 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     shapes = IconButtonDefaults.shapes(
-                        shape = if (recording) IconButtonDefaults.extraLargeSquareShape else IconButtonDefaults.extraLargeRoundShape,
-                        pressedShape = IconButtonDefaults.extraLargePressedShape,
+                        shape = if (recording) IconButtonDefaults.largeSquareShape else IconButtonDefaults.largeRoundShape,
+                        pressedShape = IconButtonDefaults.largePressedShape,
                     ),
-                    modifier = Modifier.padding(bottom = 24.dp).size(IconButtonDefaults.extraLargeContainerSize()),
+                    modifier = Modifier.padding(bottom = 24.dp).size(IconButtonDefaults.largeContainerSize()),
                 ) {
                     Icon(
                         painterResource(if (recording) R.drawable.stop else R.drawable.mic),
                         // The label says the action the button takes now.
                         contentDescription = stringResource(if (recording) R.string.stop else R.string.start),
-                        modifier = Modifier.size(IconButtonDefaults.extraLargeIconSize),
+                        modifier = Modifier.size(IconButtonDefaults.largeIconSize),
                     )
                 }
             }
@@ -235,7 +237,7 @@ class MainActivity : ComponentActivity() {
     private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)
 
     private fun copy(text: String) {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.text_title), text))
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
     }
 
     override fun onResume() {

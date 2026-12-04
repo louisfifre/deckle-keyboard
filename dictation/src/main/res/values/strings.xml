@@ -3,8 +3,6 @@
     <string name="app_name">Dictée</string>
     <string name="start">Commencer</string>
     <string name="stop">Arrêter</string>
-    <string name="state_idle">Touche le micro pour dicter.</string>
-    <string name="state_recording">Enregistre. Tu peux verrouiller l\'écran.</string>
     <string name="model_missing">Pour transcrire, l\'app a besoin de son modèle de parole. Sans lui, le son est gardé et sera transcrit dès qu\'il sera là.</string>
     <string name="model_download">Télécharger le modèle (%1$s Go)</string>
     <string name="model_downloading">Téléchargement du modèle : %1$d %% de %2$s Go</string>
@@ -19,16 +17,12 @@
     <string name="model_download_title">Dictée : modèle de parole</string>
     <string name="model_missing_note">La transcription attend son modèle. Le son est gardé.</string>
     <string name="model_loading">Prépare la transcription. La première fois sur la puce d\'IA peut prendre plusieurs minutes ; le son est gardé.</string>
-    <string name="engine_npu">Transcrit par la puce d\'IA</string>
-    <string name="engine_processor">Transcrit par le processeur</string>
-    <string name="engine_speed">%1$s, %2$s fois plus vite que la parole.</string>
-    <string name="npu_refused">La puce d\'IA a refusé : %1$s</string>
     <string name="transcription_failed">La transcription s\'est arrêtée : %1$s. Le son est gardé ; elle reprendra au prochain lancement.</string>
     <string name="mic_refused">Sans accès au micro, rien ne peut s\'enregistrer. Autorise-le dans les réglages de l\'app.</string>
     <string name="mic_failed">Le micro n\'a pas pu s\'ouvrir. Le son est gardé jusqu\'à cet instant.</string>
-    <string name="text_title">Texte</string>
     <string name="copy_all">Tout copier</string>
-    <string name="no_text">Aucun texte pour l\'instant. Le texte de ta dictée s\'écrit ici au fil de ta parole.</string>
+    <string name="notice">Message de l\'app</string>
+    <string name="notice_close">Fermer</string>
     <string name="channel_name">Enregistrement</string>
     <string name="notification_title">Enregistre</string>
     <string name="notification_text">Le son est gardé sur le téléphone et transcrit au fil de la parole.</string>

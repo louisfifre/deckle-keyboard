@@ -3,7 +3,10 @@
 # in checks/<date>/, which git ignores. How to run it: docs/emulator-checks.md.
 param(
     [string]$Avd = 'phone37',
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # A folder holding the speech model's files (see parakeet::MODEL_FILES), pushed to the
+    # emulator when it lacks them; without it, the app downloads them itself.
+    [string]$ModelDir
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -19,6 +22,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 function Adb { & $adb -e @args }
 function Shell([string]$command) { (& $adb -e shell $command) -join "`n" }
+. "$PSScriptRoot\speech-check.ps1"
 
 if (-not $SkipBuild) {
     Push-Location $root
@@ -34,6 +38,8 @@ while ((Shell 'getprop sys.boot_completed').Trim() -ne '1') { Start-Sleep 2 }
 
 try {
     Adb install -r -g "$root\dictation\build\outputs\apk\debug\dictation-debug.apk" | Out-Null
+    # A dictation left from an earlier run would be transcribed first and delay the checks.
+    Shell "run-as $pkg sh -c 'rm -rf files/dictations files/test-microphone.wav'" | Out-Null
     Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
     Adb logcat -c
 
@@ -173,6 +179,104 @@ try {
             "after the kill: $($killed.Name) holds $($killed.FileSeconds) s of sound at $($killed.Rate) Hz, header says $($killed.HeaderSeconds) s",
             "after reopening: header says $($repaired.HeaderSeconds) s at $($repaired.Rate) Hz"
     }
+
+    # ── The text ──────────────────────────────────────────────────────────────────────────
+    # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
+    # microphone, in real time. The dictation is spoken by Windows' French voice.
+
+    # The model: pushed from the PC when -ModelDir is given, otherwise downloaded by the app.
+    $modelOnPhone = "/sdcard/Android/data/$pkg/files/model"
+    function Install-Model {
+        Open-App
+        if ($ModelDir) {
+            foreach ($line in (Get-Content "$root\rust\dictation-core\src\parakeet.rs" | Select-String '^\s*\("([^"]+)", ([\d_]+)\),' )) {
+                $path, $size = $line.Matches[0].Groups[1].Value, [long]($line.Matches[0].Groups[2].Value -replace '_', '')
+                if ((Shell "stat -c %s $modelOnPhone/$path 2>/dev/null").Trim() -ne "$size") {
+                    Shell "mkdir -p $modelOnPhone/$(Split-Path $path -Parent)" | Out-Null
+                    Adb push "$ModelDir\$path" "$modelOnPhone/$path" | Out-Null
+                }
+            }
+            return 'pushed from the PC'
+        }
+        $started = Get-Date
+        try { Tap '^Télécharger le modèle' } catch { return 'already on the emulator' }
+        while (((Get-Date) - $started).TotalMinutes -lt 60) {
+            Start-Sleep 15
+            try { Find-Node '^Télécharg' | Out-Null } catch { return "downloaded by the app in $([math]::Round(((Get-Date) - $started).TotalMinutes, 1)) min" }
+        }
+        throw 'the model was not downloaded within an hour'
+    }
+    $modelSource = Install-Model
+    Write-Host "model: $modelSource"
+
+    $speechFile = "$out\speech.wav"
+    $speechSeconds = New-SpeechRecording "$root\scripts\fixtures\long-dictation.fr.txt" $speechFile
+    $reference = Get-Content -Raw -Encoding UTF8 "$root\scripts\fixtures\long-dictation.fr.txt"
+    function Set-Microphone {
+        Adb push $speechFile /data/local/tmp/test-microphone.wav | Out-Null
+        Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
+    }
+    # The newest dictation's journal: its text, and whether it is whole (its last line has no text).
+    function Get-Text {
+        $name = (Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_ -like '*.wav' } | Select-Object -First 1
+        $journal = (Shell "run-as $pkg cat files/dictations/$($name.Trim() -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_ -match "`t" }
+        $text = ($journal | ForEach-Object { ($_ -split "`t", 2)[1].Trim() } | Where-Object { $_ }) -join ' '
+        [pscustomobject]@{ Name = $name.Trim(); Text = $text; Whole = [bool]($journal -and $journal[-1] -match "`t\s*$") }
+    }
+    function Wait-Whole([int]$seconds) {
+        $started = Get-Date
+        while (((Get-Date) - $started).TotalSeconds -lt $seconds) {
+            $now = Get-Text
+            if ($now.Whole) { return $now }
+            Start-Sleep 3
+        }
+        Get-Text
+    }
+    $readyNote = { (Find-Node 'fois plus vite|Transcrit par|puce|processeur').text -replace "`n", ' / ' }
+
+    Invoke-Check 'long-dictation-locked' {
+        Set-Microphone
+        Open-App
+        Tap '^Commencer$'; $start = Get-Date
+        Start-Sleep 2
+        # Screen off and deep sleep (Doze) for the whole dictation.
+        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
+        $idle = Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle'
+        Start-Sleep ([int]$speechSeconds + 3)
+        $state = Shell 'dumpsys deviceidle get deep'
+        Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
+        Start-Sleep 2
+        Tap '^Arrêter$'; $stopped = Get-Date
+        $text = Wait-Whole 300
+        $ready = [math]::Round(((Get-Date) - $stopped).TotalSeconds)
+        $words, $edits, $missing = [SpeechCheck]::Compare($reference, $text.Text, $false)
+        Open-App
+        $shown = [bool](Find-Node ([regex]::Escape(($text.Text -split ' ')[0..5] -join ' ')))
+        $note = & $readyNote
+        $ok = ($state.Trim() -eq 'IDLE') -and $text.Whole -and ($missing * 100 -le $words) -and ($edits * 100 -le $words * 8) -and $shown
+        $ok, "dictation of $speechSeconds s spoken by Windows' French voice, screen off, deep sleep: $($state.Trim())",
+            "$($text.Name): text whole $ready s after the stop: $($text.Whole); shown on screen: $shown",
+            "$words words said, $edits wrong or missing ($([math]::Round(100 * $edits / $words, 1)) %), $missing missing",
+            "screen says: $note", '', $text.Text
+    }
+
+    Invoke-Check 'killed-mid-transcription' {
+        Set-Microphone
+        Open-App
+        Tap '^Commencer$'
+        Start-Sleep 150
+        Shell "am force-stop $pkg" | Out-Null
+        $killed = Get-Text
+        Open-App
+        $text = Wait-Whole 300
+        $words, $edits, $missing = [SpeechCheck]::Compare($reference, $text.Text, $true)
+        $ok = (-not $killed.Whole) -and $text.Whole -and $text.Text.StartsWith($killed.Text) -and ($missing * 100 -le $words)
+        $ok, "killed after 150 s of dictation: $($killed.Text.Split(' ').Count) words written, text whole: $($killed.Whole)",
+            "after reopening: text whole: $($text.Whole), it begins with the text written before the kill: $($text.Text.StartsWith($killed.Text))",
+            "$words words said before the kill, $edits wrong or missing, $missing missing", '', $text.Text
+    }
+    Shell "run-as $pkg rm -f files/test-microphone.wav; rm -f /data/local/tmp/test-microphone.wav" | Out-Null
+    Remove-Item $speechFile
 
     Adb logcat -d -s Dictation AndroidRuntime:E | Set-Content "$out\logcat.txt"
 }

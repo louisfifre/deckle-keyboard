@@ -56,12 +56,15 @@ pub struct Recording {
 
 impl Recording {
     /// Creates `dir` if needed, creates the file with `create_new` (never overwrites an
-    /// existing one), and writes a header for `sample_rate` with length 0.
+    /// existing one), and writes a header for `sample_rate` with length 0, synced to the disk.
     pub fn start(dir: &Path, start: Moment, sample_rate: u32) -> io::Result<Recording> {
         fs::create_dir_all(dir)?;
         let path = dir.join(start.file_name());
         let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
         file.write_all(&wav::header(sample_rate, 0))?;
+        // The header carries the rate, without which the sound cannot be read: it reaches the
+        // disk before any sound, even if the phone dies a second later.
+        file.sync_all()?;
         Ok(Recording { file, path })
     }
 

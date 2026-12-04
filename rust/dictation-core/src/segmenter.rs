@@ -53,6 +53,7 @@ const QUIET_WIDTH_FRAMES: u64 = 4;
 pub struct Span {
     pub start: u64,
     pub end: u64,
+    pub pause: bool,
 }
 
 struct Open {
@@ -111,7 +112,7 @@ impl Segmenter {
         }
         let speech = open.last_voiced + 1 - open.start;
         if frame - open.last_voiced >= wait_for(speech) {
-            return self.close(frame + 1);
+            return self.close(frame + 1, true);
         }
         if frame + 1 - open.start >= MAX_SPAN_FRAMES {
             return self.cut_at_quietest(frame);
@@ -121,7 +122,7 @@ impl Segmenter {
 
     /// Ends the open span with what was pushed so far, at the end of the sound.
     pub fn flush(&mut self) -> Option<Span> {
-        self.close(self.next)
+        self.close(self.next, false)
     }
 
     /// The span holding the sound read so far that no span has taken yet, and that a span may
@@ -133,11 +134,11 @@ impl Segmenter {
         }
     }
 
-    fn close(&mut self, limit: u64) -> Option<Span> {
+    fn close(&mut self, limit: u64, pause: bool) -> Option<Span> {
         let open = self.open.take()?;
         let end = (open.last_voiced + 1 + MARGIN_FRAMES).min(limit);
         self.free_from = end;
-        (open.voiced >= MIN_VOICED_FRAMES).then_some(Span { start: open.start, end })
+        (open.voiced >= MIN_VOICED_FRAMES).then_some(Span { start: open.start, end, pause })
     }
 
     /// The span reached the longest length: it ends in the middle of its quietest 200 ms, and
@@ -159,7 +160,7 @@ impl Segmenter {
             first += 1;
         }
         let cut = best.1 + QUIET_WIDTH_FRAMES / 2;
-        let span = Span { start: open.start, end: cut };
+        let span = Span { start: open.start, end: cut, pause: false };
         let voiced = open.voiced;
         let last_voiced = open.last_voiced.max(cut);
         self.free_from = cut;

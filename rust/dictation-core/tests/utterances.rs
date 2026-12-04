@@ -72,7 +72,19 @@ fn an_utterance_keeps_some_sound_before_its_first_word_and_after_its_last() {
     let levels = [quiet(5.0), talk(2.0), quiet(5.0)].concat();
     let first = levels.iter().position(|l| *l == VOICE).unwrap() as u64;
     let last = levels.iter().rposition(|l| *l == VOICE).unwrap() as u64;
-    assert_eq!(spans(levels), vec![Span { start: first - MARGIN_FRAMES, end: last + 1 + MARGIN_FRAMES }]);
+    assert_eq!(spans(levels), vec![Span { start: first - MARGIN_FRAMES, end: last + 1 + MARGIN_FRAMES, pause: true }]);
+}
+
+#[test]
+fn an_utterance_cut_for_its_length_does_not_end_on_a_pause() {
+    let found = spans([quiet(5.0), talk(100.0), quiet(5.0)].concat());
+    assert!(!found[0].pause);
+}
+
+#[test]
+fn an_utterance_ended_by_a_long_silence_ends_on_a_pause() {
+    let found = spans([quiet(5.0), talk(4.0), quiet(10.0), talk(3.0), quiet(5.0)].concat());
+    assert!(found[0].pause);
 }
 
 #[test]
@@ -162,7 +174,31 @@ fn a_journal_gives_the_text_and_how_far_it_goes() {
     let dir = Dir::new("journal");
     let sound = dictation(dir.path(), 0, "48000\tBonjour.\n96000\tÇa va ?\n");
     let journal = Journal::read(&journal_of(&sound)).unwrap();
-    assert_eq!(journal, Journal { text: "Bonjour. Ça va ?".into(), done_until: 96000, whole: false });
+    assert_eq!(journal, Journal { text: "Bonjour. Ça va ?".into(), done_until: 96000, whole: false, pause: false });
+}
+
+#[test]
+fn a_pause_after_an_utterance_starts_a_new_paragraph() {
+    let dir = Dir::new("paragraph");
+    let sound = dictation(dir.path(), 0, "48000\tpause\tUn.\n96000\tDeux.\n144000\tTrois.\n");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert_eq!((journal.text.as_str(), journal.pause), ("Un.\n\nDeux. Trois.", false));
+}
+
+#[test]
+fn an_utterance_without_text_does_not_carry_or_drop_a_pause() {
+    let dir = Dir::new("empty-after-pause");
+    let sound = dictation(dir.path(), 0, "48000\tpause\tUn.\n60000\t\n96000\tDeux.\n");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert_eq!(journal.text, "Un.\n\nDeux.");
+}
+
+#[test]
+fn an_old_journal_line_reads_as_without_pause() {
+    let dir = Dir::new("old-line");
+    let sound = dictation(dir.path(), 0, "48000\tUn.\n96000\tDeux.\n");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert_eq!(journal.text, "Un. Deux.");
 }
 
 #[test]

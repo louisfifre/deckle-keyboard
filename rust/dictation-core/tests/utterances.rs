@@ -174,25 +174,36 @@ fn a_journal_line_cut_by_a_crash_is_not_read() {
 }
 
 #[test]
-fn a_journal_ending_with_an_empty_line_is_whole() {
+fn a_journal_ending_with_the_sound_s_end_alone_is_whole() {
     let dir = Dir::new("whole");
-    let sound = dictation(dir.path(), 0, "48000\tBonjour.\n4800\t\n");
-    assert!(Journal::read(&journal_of(&sound)).unwrap().whole);
+    let sound = dictation(dir.path(), 0, "48000\tBonjour.\n96000\n");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert!(journal.whole);
+    assert_eq!((journal.text.as_str(), journal.done_until), ("Bonjour.", 96000));
+}
+
+#[test]
+fn an_utterance_that_gave_no_text_does_not_make_the_text_whole() {
+    let dir = Dir::new("empty-utterance");
+    let sound = dictation(dir.path(), 0, "48000\tBonjour.\n96000\t\n");
+    let journal = Journal::read(&journal_of(&sound)).unwrap();
+    assert!(!journal.whole);
+    assert_eq!(journal.done_until, 96000);
 }
 
 #[test]
 fn the_text_shown_holds_every_dictation_kept_oldest_first() {
     let dir = Dir::new("text");
     dictation(dir.path(), 1, "100\tDeux.\n");
-    dictation(dir.path(), 0, "100\tUn.\n200\t\n");
-    dictation(dir.path(), 2, "100\t\n");
+    dictation(dir.path(), 0, "100\tUn.\n200\n");
+    dictation(dir.path(), 2, "100\n");
     assert_eq!(dictations::text(dir.path()), "Un.\n\nDeux.");
 }
 
 #[test]
 fn copying_removes_only_the_sounds_whose_text_is_whole() {
     let dir = Dir::new("give-back");
-    let whole = dictation(dir.path(), 0, "100\tUn.\n4800\t\n");
+    let whole = dictation(dir.path(), 0, "100\tUn.\n4800\n");
     let half = dictation(dir.path(), 1, "100\tDeux.\n");
     assert_eq!(dictations::give_back(dir.path()), 1);
     assert!(!whole.exists());

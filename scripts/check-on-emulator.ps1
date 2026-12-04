@@ -6,9 +6,11 @@ param(
     [switch]$SkipBuild,
     # A folder holding the speech model's files (see parakeet::MODEL_FILES), pushed to the
     # emulator when it lacks them; without it, the app downloads them itself.
-    [string]$ModelDir
+    [string]$ModelDir,
+    [string[]]$Only
 )
 $ErrorActionPreference = 'Stop'
+$Only = $Only -split ',' | Where-Object { $_ }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $root = Split-Path $PSScriptRoot
@@ -31,7 +33,7 @@ if (-not $SkipBuild) {
 
 # The script starts its own emulator, always with -no-audio: the PC's microphone is never used.
 if ((& $adb devices) -match '^emulator-') { throw 'An emulator is already running: close it, the script starts its own with -no-audio.' }
-Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $Avd, '-no-audio', '-no-window', '-no-boot-anim', '-no-snapshot-save' `
+Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $Avd, '-memory', '4096', '-no-audio', '-no-window', '-no-boot-anim', '-no-snapshot-save' `
     -WindowStyle Hidden -RedirectStandardOutput "$out\emulator.log" -RedirectStandardError "$out\emulator-errors.log" | Out-Null
 Adb wait-for-device
 while ((Shell 'getprop sys.boot_completed').Trim() -ne '1') { Start-Sleep 2 }
@@ -45,11 +47,14 @@ try {
 
     # The first node on screen whose text, or label for a screen reader, matches.
     function Find-Node([string]$pattern) {
-        for ($i = 0; $i -lt 5; $i++) {
-            Shell 'uiautomator dump /sdcard/ui.xml' | Out-Null
-            $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
-            $node = $xml.SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
-            if ($node) { return $node }
+        $deadline = (Get-Date).AddSeconds(90)
+        while ((Get-Date) -lt $deadline) {
+            Shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' | Out-Null
+            $dump = (Adb exec-out cat /sdcard/ui.xml) -join "`n"
+            if ($dump -match '<hierarchy') {
+                $node = ([xml]$dump).SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
+                if ($node) { return $node }
+            }
             Start-Sleep 1
         }
         throw "nothing on screen matches '$pattern'"
@@ -85,6 +90,7 @@ try {
     $results = [ordered]@{}
     # Films one check: $body returns its result lines and whether it passed.
     function Invoke-Check([string]$name, [scriptblock]$body) {
+        if ($Only -and $name -notin $Only) { return }
         Write-Host "check: $name"
         $video = Start-Process $adb -ArgumentList '-e', 'shell', 'screenrecord', '--size', '540x1200', '--bit-rate', '1000000', "/sdcard/$name.mp4" `
             -WindowStyle Hidden -PassThru
@@ -207,9 +213,12 @@ try {
         Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
         Start-Sleep 1
         $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
+        Shell 'cmd statusbar expand-settings' | Out-Null
+        Start-Sleep 2
         Shell "cmd statusbar click-tile $tile" | Out-Null
-        Start-Sleep 5
-        $started = Test-Recording
+        $started = $false
+        for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
+        Start-Sleep 4
         $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
         Shell "cmd statusbar click-tile $tile" | Out-Null
         Start-Sleep 4
@@ -260,9 +269,9 @@ try {
     # The newest dictation's journal: its text, and whether it is whole (its last line has no text).
     function Get-Text {
         $name = (Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_ -like '*.wav' } | Select-Object -First 1
-        $journal = (Shell "run-as $pkg cat files/dictations/$($name.Trim() -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_ -match "`t" }
-        $text = ($journal | ForEach-Object { ($_ -split "`t", 2)[1].Trim() } | Where-Object { $_ }) -join ' '
-        [pscustomobject]@{ Name = $name.Trim(); Text = $text; Whole = [bool]($journal -and $journal[-1] -match "`t\s*$") }
+        $journal = (Shell "run-as $pkg cat files/dictations/$($name.Trim() -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() }
+        $text = ($journal | Where-Object { $_ -match "`t" } | ForEach-Object { ($_ -split "`t", 2)[1].Trim() } | Where-Object { $_ }) -join ' '
+        [pscustomobject]@{ Name = $name.Trim(); Text = $text; Whole = [bool]($journal -and $journal[-1].Trim() -match '^\d+$') }
     }
     function Wait-Whole([int]$seconds) {
         $started = Get-Date

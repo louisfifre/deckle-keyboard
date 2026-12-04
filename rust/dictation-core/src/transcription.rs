@@ -5,7 +5,7 @@
 //! line per utterance, `<end>\t<text>`, where `<end>` is the sample of the sound where the
 //! utterance ends. A line is written whole and synced before the next utterance starts, so the
 //! journal always says how far the text goes; after a crash, transcription starts again from
-//! there. A last line with an empty text, at the sound's last sample, says the text is whole.
+//! there. A last line holding only the sound's last sample, with no tab, says the text is whole.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -47,10 +47,16 @@ impl Journal {
             None => "",
         };
         for line in complete.lines() {
-            let Some((end, text)) = line.split_once('\t') else { continue };
+            let Some((end, text)) = line.split_once('\t') else {
+                if let Ok(end) = line.trim().parse::<u64>() {
+                    journal.done_until = end;
+                    journal.whole = true;
+                }
+                continue;
+            };
             let Ok(end) = end.parse::<u64>() else { continue };
             journal.done_until = end;
-            journal.whole = text.is_empty();
+            journal.whole = false;
             if !text.is_empty() {
                 if !journal.text.is_empty() {
                     journal.text.push(' ');
@@ -166,7 +172,7 @@ impl Transcriber {
             if let Some(span) = self.segmenter.flush() {
                 self.transcribe(model, span, &mut step)?;
             }
-            self.write_line(available, "")?;
+            self.write(&format!("{available}\n"))?;
             self.whole = true;
             step.whole = true;
         }
@@ -193,8 +199,12 @@ impl Transcriber {
     }
 
     fn write_line(&mut self, end: u64, text: &str) -> Result<(), String> {
+        self.write(&format!("{end}\t{text}\n"))
+    }
+
+    fn write(&mut self, line: &str) -> Result<(), String> {
         self.journal
-            .write_all(format!("{end}\t{text}\n").as_bytes())
+            .write_all(line.as_bytes())
             .and_then(|()| self.journal.sync_data())
             .map_err(|e| format!("journal not written: {e}"))
     }

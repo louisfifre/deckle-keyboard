@@ -259,16 +259,31 @@ fn encoder_on_npu(env: &Environment, model: &Path, cache: &Path) -> Result<Sessi
         }
         builder.commit_from_file(from).map_err(|e| text(&e))
     };
-    if compiled.exists() {
-        match open(&compiled, false) {
-            Ok(session) => return Ok(session),
-            // A compiled form that no longer loads (a new runtime, a cut write) is made again.
-            Err(_) => remove_compiled(cache),
-        }
+    // Qualcomm's compiler can end the whole app instead of refusing (seen on a OnePlus 12, after
+    // four minutes in its graph preparation). A mark is left before each try and removed after
+    // it: a mark found here means the last try never came back, and the chip is not tried again,
+    // so that the app transcribes on the processor instead of dying at every load.
+    let trying = cache.join(TRYING_MARK);
+    if trying.exists() {
+        return Err("the AI chip's compiler ended the app at the last try".into());
     }
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
-    open(model, true).inspect_err(|_| remove_compiled(cache))
+    fs::write(&trying, b"").map_err(|e| e.to_string())?;
+    let session = (|| {
+        if compiled.exists() {
+            match open(&compiled, false) {
+                Ok(session) => return Ok(session),
+                // A compiled form that no longer loads (a new runtime, a cut write) is made again.
+                Err(_) => remove_compiled(cache),
+            }
+        }
+        open(model, true).inspect_err(|_| remove_compiled(cache))
+    })();
+    let _ = fs::remove_file(&trying);
+    session
 }
+
+const TRYING_MARK: &str = "trying-the-chip";
 
 fn remove_compiled(cache: &Path) {
     if let Ok(entries) = fs::read_dir(cache) {

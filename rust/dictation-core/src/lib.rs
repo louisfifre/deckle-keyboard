@@ -11,11 +11,13 @@
 //! says which dictations still need their text and what to show (`dictations`).
 
 pub mod dictations;
+pub mod level;
 pub mod parakeet;
 pub mod resample;
 pub mod segmenter;
 pub mod transcription;
 
+use crate::level::VoiceLevel;
 use crate::segmenter::{Segmenter, FRAME_MS};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -54,6 +56,7 @@ pub struct Recording {
     file: File,
     path: PathBuf,
     segmenter: Segmenter,
+    level: VoiceLevel,
     frame_samples: usize,
     pending: Vec<i16>,
 }
@@ -70,7 +73,7 @@ impl Recording {
         // disk before any sound, even if the phone dies a second later.
         file.sync_all()?;
         let frame_samples = (sample_rate * FRAME_MS / 1000) as usize;
-        Ok(Recording { file, path, segmenter: Segmenter::default(), frame_samples, pending: Vec::new() })
+        Ok(Recording { file, path, segmenter: Segmenter::default(), level: VoiceLevel::default(), frame_samples, pending: Vec::new() })
     }
 
     pub fn path(&self) -> &Path {
@@ -80,11 +83,15 @@ impl Recording {
     /// Writes the bytes to the file at once (no buffer between the sound and the disk).
     pub fn append(&mut self, sound: &[u8]) -> io::Result<()> {
         self.file.write_all(sound)?;
-        if !self.segmenter.heard_voice() && self.frame_samples > 0 {
+        if self.frame_samples > 0 {
             self.pending.extend(sound.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
             let whole = self.pending.len() / self.frame_samples * self.frame_samples;
             for frame in self.pending[..whole].chunks_exact(self.frame_samples) {
-                self.segmenter.push(Segmenter::level_db(frame));
+                let db = Segmenter::level_db(frame);
+                self.level.push(db);
+                if !self.segmenter.heard_voice() {
+                    self.segmenter.push(db);
+                }
             }
             self.pending.drain(..whole);
         }
@@ -93,6 +100,11 @@ impl Recording {
 
     pub fn heard_voice(&self) -> bool {
         self.segmenter.heard_voice()
+    }
+
+    /// The voice level to show now, from 0 to 1 (see `level`).
+    pub fn level(&self) -> f32 {
+        self.level.value()
     }
 
     /// Ends the recording: writes the real length into the header.

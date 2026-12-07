@@ -15,7 +15,7 @@ use dictation_core::{Moment, Recording, dictations};
 use jni::errors::{Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JObject, JString};
 use jni::strings::JNIString;
-use jni::sys::{jboolean, jdouble, jint, jlong};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, jni_mangle, jni_str};
 
 /// Hands back the value of an io result, or throws its error as an `IOException` and gives
@@ -110,6 +110,16 @@ pub fn heardVoice<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, handle: jlong
     env.with_env(|_| {
         let recording = unsafe { &*(handle as *const Recording) };
         Result::Ok(recording.heard_voice())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn level<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, handle: jlong) -> jfloat {
+    env.with_env(|_| {
+        // SAFETY: as in `append`.
+        let recording = unsafe { &*(handle as *const Recording) };
+        Result::Ok(recording.level())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -301,9 +311,9 @@ pub fn giveBack<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l
 }
 
 #[jni_mangle("local.apps.dictation.Core")]
-pub fn clearGivenBack<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) {
+pub fn clear<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) {
     env.with_env(|env| {
-        dictations::clear_given_back(&path_of(env, &dir)?);
+        dictations::clear(&path_of(env, &dir)?);
         Result::Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>()

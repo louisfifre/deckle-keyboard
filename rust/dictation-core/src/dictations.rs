@@ -1,9 +1,9 @@
 //! The dictations kept in the app's folder, seen together: which still need their text, the
 //! text to show, and what goes once the text is given back.
 //!
-//! A dictation's sound stays until its text is whole and the user has copied it: copying is
-//! how the text is given back. Its text stays on screen until the next dictation starts, so
-//! that it can be copied again if the first copy was lost.
+//! A dictation's sound stays until its text is whole and copied: copying is how the text is
+//! given back. Its text stays on screen until the frame is cleared, at the next start by
+//! default, so that it can be copied again and again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,11 +49,16 @@ pub fn give_back(dir: &Path) -> usize {
     removed
 }
 
-/// A new dictation starts: the texts already given back (their sound is gone) leave the screen.
-pub fn clear_given_back(dir: &Path) {
+/// The frame empties, at the start of a dictation or on the user's word: every dictation whose
+/// text is whole leaves, its sound and its text. One whose text is not whole yet stays, so that
+/// nothing said is lost: its text comes back into the frame once it is made.
+pub fn clear(dir: &Path) {
     for journal in files_ending(dir, ".txt") {
-        if !journal.with_extension("wav").exists() {
-            let _ = fs::remove_file(journal);
+        if Journal::read(&journal).is_ok_and(|j| j.whole) {
+            let sound = journal.with_extension("wav");
+            if !sound.exists() || fs::remove_file(&sound).is_ok() {
+                let _ = fs::remove_file(journal);
+            }
         }
     }
 }

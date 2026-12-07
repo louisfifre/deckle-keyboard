@@ -536,7 +536,7 @@ class RecordingService : Service() {
                     .build()
             )
         if (recording && shown.isNotEmpty()) builder.setStyle(Notification.BigTextStyle().bigText(if (notice == null) shown else "$notice\n$shown"))
-        if (recording) builder.addAction(Notification.Action.Builder(null, getString(R.string.notification_stop), stop).build())
+        if (recording) builder.addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
         return builder.build()
     }
 

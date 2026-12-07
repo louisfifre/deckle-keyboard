@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dictation</string>
-    <string name="start">Start dictation</string>
-    <string name="stop">Stop dictation</string>
-    <string name="copy">Copy text</string>
-    <string name="clear">Clear text</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="copy">Copy</string>
+    <string name="clear">Clear</string>
     <string name="settings">Settings</string>
     <string name="voice_level">Voice level</string>
     <string name="voice_heard">Voice heard</string>
@@ -46,7 +46,6 @@
     <string name="notification_text">Transcribing as you speak.</string>
     <string name="notification_title_transcribing">Transcribing</string>
     <string name="notification_transcribing">Finishing your text.</string>
-    <string name="notification_stop">Stop</string>
     <string name="tile_idle">Tap to dictate</string>
     <string name="tile_recording">Recording</string>
 

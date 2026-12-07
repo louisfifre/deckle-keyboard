@@ -12,16 +12,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -30,8 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.material3.FlexibleBottomAppBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -115,12 +117,38 @@ class MainActivity : ComponentActivity() {
         val clearOnStart = Settings.clearOnStart.on(this).also { version }
         val modelReady = ModelDownload.ready(this).also { version }
 
-        Scaffold(containerColor = MaterialTheme.colorScheme.surfaceContainer) { padding ->
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            bottomBar = {
+                if (!modelReady) {
+                    ModelDownloadControl(Modifier.navigationBarsPadding().padding(16.dp))
+                } else {
+                    Toolbar(
+                        recording = recording,
+                        canCopy = text.isNotEmpty(),
+                        canClear = !clearOnStart && text.isNotEmpty(),
+                        onSettings = { settingsOpen = true },
+                        onCopy = { copy(text); Core.giveBack(dir) },
+                        onClear = { Core.clear(dir); version++ },
+                        onDictate = {
+                            refused = false
+                            if (recording) {
+                                startService(Intent(service).setAction(RecordingService.ACTION_STOP))
+                            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                startForegroundService(service)
+                            } else {
+                                permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+                            }
+                        },
+                    )
+                }
+            },
+        ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 // The frame takes the whole screen above the toolbar. Its text scrolls inside it: it is
                 // a plain surface, not a card, because a card must not scroll inside on a phone.
                 Surface(
-                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BOTTOM_ROOM),
+                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 ) {
@@ -151,45 +179,24 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                val bottom = Modifier.align(Alignment.BottomCenter).offset(y = -FloatingToolbarDefaults.ScreenOffset)
-                if (!modelReady) {
-                    ModelDownloadControl(bottom.padding(horizontal = 16.dp))
-                } else {
-                    if (recording) VoiceLevel(Modifier.align(Alignment.BottomCenter).padding(bottom = BOTTOM_ROOM - 20.dp))
-                    Toolbar(
-                        bottom,
-                        recording = recording,
-                        canCopy = text.isNotEmpty(),
-                        canClear = !clearOnStart && text.isNotEmpty(),
-                        onSettings = { settingsOpen = true },
-                        onCopy = { copy(text); Core.giveBack(dir) },
-                        onClear = { Core.clear(dir); version++ },
-                        onDictate = {
-                            refused = false
-                            if (recording) {
-                                startService(Intent(service).setAction(RecordingService.ACTION_STOP))
-                            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                startForegroundService(service)
-                            } else {
-                                permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-                            }
-                        },
-                    )
-                }
+                // In the gap between the frame and the toolbar, only while a dictation records.
+                if (recording) VoiceLevel(Modifier.align(Alignment.BottomCenter).padding(bottom = (LEVEL_ROOM - 10.dp) / 2))
             }
         }
         if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false })
     }
 
     /**
-     * Settings and Copy in a horizontal floating toolbar, paired with the dictation button in the
-     * toolbar's own FAB slot. While a dictation records, the pair takes its vibrant colours and
-     * the button shows stop. Clear joins the toolbar only when the frame no longer clears itself.
+     * The docked toolbar across the bottom of the screen: each control shows its icon above one
+     * word, since an icon alone was misread. Material 3 pairs a floating toolbar with a FAB, never
+     * with an extended FAB, and four labelled buttons side by side do not fit a phone's width;
+     * the docked toolbar spaces its items evenly instead. The dictation button is the one filled
+     * button, and its word says the action it takes now. Clear joins only when the frame no
+     * longer clears itself.
      */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun Toolbar(
-        modifier: Modifier,
         recording: Boolean,
         canCopy: Boolean,
         canClear: Boolean,
@@ -198,36 +205,32 @@ class MainActivity : ComponentActivity() {
         onClear: () -> Unit,
         onDictate: () -> Unit,
     ) {
-        HorizontalFloatingToolbar(
-            expanded = true,
-            floatingActionButton = {
-                val icon: @Composable () -> Unit = {
-                    Icon(
-                        painterResource(if (recording) R.drawable.stop else R.drawable.mic),
-                        // The label says the action the button takes now.
-                        contentDescription = stringResource(if (recording) R.string.stop else R.string.start),
-                    )
-                }
-                if (recording) FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onDictate, content = icon)
-                else FloatingToolbarDefaults.StandardFloatingActionButton(onClick = onDictate, content = icon)
-            },
-            modifier = modifier,
-            colors = if (recording) FloatingToolbarDefaults.vibrantFloatingToolbarColors()
-                else FloatingToolbarDefaults.standardFloatingToolbarColors(),
+        FlexibleBottomAppBar(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            expandedHeight = TOOLBAR_HEIGHT,
         ) {
-            IconButton(onClick = onSettings) {
-                Icon(painterResource(R.drawable.settings), contentDescription = stringResource(R.string.settings))
-            }
+            Action(R.drawable.settings, R.string.settings, onClick = onSettings)
             // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-            IconButton(onClick = onCopy, enabled = canCopy) {
-                Icon(painterResource(R.drawable.copy), contentDescription = stringResource(R.string.copy))
-            }
-            if (canClear) {
-                IconButton(onClick = onClear) {
-                    Icon(painterResource(R.drawable.clear), contentDescription = stringResource(R.string.clear))
-                }
+            Action(R.drawable.copy, R.string.copy, enabled = canCopy, onClick = onCopy)
+            if (canClear) Action(R.drawable.clear, R.string.clear, onClick = onClear)
+            Action(if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start, filled = true, onClick = onDictate)
+        }
+    }
+
+    /** One control of the toolbar: its icon above its word, both inside the button's own shape. */
+    @Composable
+    private fun Action(icon: Int, word: Int, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+        val content: @Composable RowScope.() -> Unit = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(painterResource(icon), contentDescription = null)
+                Text(stringResource(word), style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
+        val modifier = Modifier.widthIn(min = ACTION_WIDTH)
+        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        val shape = MaterialTheme.shapes.large
+        if (filled) Button(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
+        else TextButton(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
     }
 
     /**
@@ -386,8 +389,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        /** The room the toolbar takes under the frame: its height, its offset from the edge, and a gap. */
-        val BOTTOM_ROOM = 104.dp
+        /** The gap between the frame and the toolbar, where the voice level shows. */
+        val LEVEL_ROOM = 32.dp
+        /** Room for an icon above a word, and the space around them. */
+        val TOOLBAR_HEIGHT = 80.dp
+        val ACTION_WIDTH = 72.dp
         val LEVEL_WIDTH = 96.dp
         /** From this level on, the line says to a screen reader that a voice is heard. */
         const val HEARD = 0.1f

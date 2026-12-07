@@ -72,19 +72,34 @@ fn an_utterance_keeps_some_sound_before_its_first_word_and_after_its_last() {
     let levels = [quiet(5.0), talk(2.0), quiet(5.0)].concat();
     let first = levels.iter().position(|l| *l == VOICE).unwrap() as u64;
     let last = levels.iter().rposition(|l| *l == VOICE).unwrap() as u64;
-    assert_eq!(spans(levels), vec![Span { start: first - MARGIN_FRAMES, end: last + 1 + MARGIN_FRAMES, pause: true }]);
+    assert_eq!(spans(levels), vec![Span { start: first - MARGIN_FRAMES, end: last + 1 + MARGIN_FRAMES, pause: false }]);
 }
 
 #[test]
-fn an_utterance_cut_for_its_length_does_not_end_on_a_pause() {
+fn the_rest_of_an_utterance_cut_for_its_length_does_not_begin_after_a_pause() {
     let found = spans([quiet(5.0), talk(100.0), quiet(5.0)].concat());
-    assert!(!found[0].pause);
+    assert!(found.iter().all(|s| !s.pause), "{found:?}");
 }
 
 #[test]
-fn an_utterance_ended_by_a_long_silence_ends_on_a_pause() {
+fn an_utterance_after_a_long_silence_begins_after_a_pause() {
     let found = spans([quiet(5.0), talk(4.0), quiet(10.0), talk(3.0), quiet(5.0)].concat());
-    assert!(found[0].pause);
+    assert_eq!((found[0].pause, found[1].pause), (false, true));
+}
+
+#[test]
+fn a_breath_that_ends_a_long_utterance_is_not_a_pause() {
+    // After 26 s of speech, 1 s without a voice ends the utterance, and the sentence goes on.
+    let found = spans([quiet(5.0), talk(26.0), quiet(1.0), talk(3.0), quiet(5.0)].concat());
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(!found[1].pause);
+}
+
+#[test]
+fn a_long_silence_after_a_long_utterance_is_a_pause() {
+    let found = spans([quiet(5.0), talk(26.0), quiet(5.0), talk(3.0), quiet(5.0)].concat());
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[1].pause);
 }
 
 #[test]
@@ -178,17 +193,17 @@ fn a_journal_gives_the_text_and_how_far_it_goes() {
 }
 
 #[test]
-fn a_pause_after_an_utterance_starts_a_new_paragraph() {
+fn an_utterance_after_a_pause_starts_a_new_paragraph() {
     let dir = Dir::new("paragraph");
-    let sound = dictation(dir.path(), 0, "48000\tpause\tUn.\n96000\tDeux.\n144000\tTrois.\n");
+    let sound = dictation(dir.path(), 0, "48000\tUn.\n96000\tpause\tDeux.\n144000\tTrois.\n");
     let journal = Journal::read(&journal_of(&sound)).unwrap();
     assert_eq!((journal.text.as_str(), journal.pause), ("Un.\n\nDeux. Trois.", false));
 }
 
 #[test]
-fn an_utterance_without_text_does_not_carry_or_drop_a_pause() {
+fn a_pause_before_an_utterance_without_text_still_starts_a_paragraph() {
     let dir = Dir::new("empty-after-pause");
-    let sound = dictation(dir.path(), 0, "48000\tpause\tUn.\n60000\t\n96000\tDeux.\n");
+    let sound = dictation(dir.path(), 0, "48000\tUn.\n60000\tpause\t\n96000\tDeux.\n");
     let journal = Journal::read(&journal_of(&sound)).unwrap();
     assert_eq!(journal.text, "Un.\n\nDeux.");
 }

@@ -65,7 +65,8 @@ try {
         "$(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)"
     }
     function Tap([string]$pattern) { Shell "input tap $(Find-Text $pattern)" | Out-Null }
-    function Open-App { Shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
+    # A slow emulator can show "<app> isn't responding" over every screen: closed first.
+    function Open-App { Shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
 
     # The newest dictation's file: its name, its rate, its seconds of sound by file size, and its seconds by header.
     function Get-Dictation {
@@ -201,7 +202,7 @@ try {
 
     # The screen as Android describes it now: every node of the app, and what a user can touch.
     function Get-Screen {
-        $null = Find-Node '^(Start|Stop) dictation$'
+        $null = Find-Node '^(Start|Stop)$'
         $nodes = ([xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")).SelectNodes('//node') | Where-Object { $_.package -eq $pkg }
         [pscustomobject]@{
             # The label of each control: its own, or the one of the icon or text inside it.
@@ -220,14 +221,14 @@ try {
         Open-App
         $idle = Get-Screen
         Save-Screen 'light-idle'
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 3
         $recording = Get-Screen
         Save-Screen 'light-recording'
         Shell 'cmd uimode night yes' | Out-Null
         Start-Sleep 3
         Save-Screen 'dark-recording'
-        Tap '^Stop dictation$'
+        Tap '^Stop$'
         Start-Sleep 3
         $stopped = Get-Screen
         Save-Screen 'dark-idle'
@@ -238,9 +239,9 @@ try {
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
-        $toolbar = 'Copy text (disabled)', 'Settings', 'Start dictation'
+        $toolbar = 'Copy (disabled)', 'Settings', 'Start'
         $idleOk = -not (Compare-Object $idle.Controls $toolbar) -and $idle.Texts.Count -eq 0
-        $recordingOk = -not (Compare-Object $recording.Controls ('Copy text (disabled)', 'Settings', 'Stop dictation')) -and 'Voice level' -in $recording.Labels
+        $recordingOk = -not (Compare-Object $recording.Controls ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
         $stoppedOk = -not (Compare-Object $stopped.Controls $toolbar)
         $settingsOk = 'Clear text when a dictation starts' -in $settings -and 'Speech model' -in $settings -and 'Version' -in $settings -and
             -not ($settings -match 'Remove|engine')
@@ -253,7 +254,7 @@ try {
 
     Invoke-Check 'locked-and-doze' {
         Open-App
-        Tap '^Start dictation$'; $start = Get-Date
+        Tap '^Start$'; $start = Get-Date
         Start-Sleep 2
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
         $idle = Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle'
@@ -261,7 +262,7 @@ try {
         $state = Shell 'dumpsys deviceidle get deep'
         Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
         Start-Sleep 2
-        Tap '^Stop dictation$'; $elapsed = ((Get-Date) - $start).TotalSeconds
+        Tap '^Stop$'; $elapsed = ((Get-Date) - $start).TotalSeconds
         Start-Sleep 1
         $dictation = Get-Dictation
         $ok = ($state.Trim() -eq 'IDLE') -and ($dictation.HeaderSeconds -gt $elapsed - 1.5) -and ($dictation.HeaderSeconds -le $elapsed + 0.5)
@@ -271,7 +272,7 @@ try {
 
     Invoke-Check 'stop-from-notification' {
         Open-App
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 8
         Shell 'cmd statusbar expand-notifications' | Out-Null
         Start-Sleep 2
@@ -296,9 +297,9 @@ try {
 
     Invoke-Check 'stop-from-app' {
         Open-App
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 6
-        Tap '^Stop dictation$'
+        Tap '^Stop$'
         Start-Sleep 2
         $dictation = Get-Dictation; $running = Test-StillRunning
         ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 5 -and -not $running),
@@ -307,7 +308,7 @@ try {
 
     Invoke-Check 'killed-mid-dictation' {
         Open-App
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 10
         Shell "am force-stop $pkg" | Out-Null
         Start-Sleep 1
@@ -412,9 +413,9 @@ try {
             Adb push $sound.Path /data/local/tmp/test-microphone.wav | Out-Null
             Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
             Open-App
-            Tap '^Start dictation$'
+            Tap '^Start$'
             Start-Sleep ([int]$sound.Seconds + 2)
-            Tap '^Stop dictation$'
+            Tap '^Stop$'
             Wait-Whole 180
         }
         # A text matches a phrase when most of the phrase's words are in it.
@@ -432,12 +433,12 @@ try {
 
         Adb push $sounds[1].Path /data/local/tmp/test-microphone.wav | Out-Null
         Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 1
         $screen = Get-Screen
         $cleared = -not ($screen.Texts -match [regex]::Escape(($first.Text -split ' ')[0..2] -join ' '))
         Start-Sleep ([int]$sounds[1].Seconds + 1)
-        Tap '^Stop dictation$'
+        Tap '^Stop$'
         $second = Wait-Whole 180
         Start-Sleep 3
         $clip2 = Get-PhoneClipboard
@@ -445,9 +446,9 @@ try {
         $shown2 = [bool](Find-Node ([regex]::Escape(($second.Text -split ' ')[0..2] -join ' ')))
 
         Shell "run-as $pkg rm -f files/test-microphone.wav; rm -f /data/local/tmp/test-microphone.wav" | Out-Null
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 5
-        Tap '^Stop dictation$'
+        Tap '^Stop$'
         Start-Sleep 5
         $clip3 = Get-PhoneClipboard
         $sounds | ForEach-Object { Remove-Item $_.Path }
@@ -467,7 +468,7 @@ try {
     Invoke-Check 'long-dictation-locked' {
         Set-Microphone
         Open-App
-        Tap '^Start dictation$'; $start = Get-Date
+        Tap '^Start$'; $start = Get-Date
         Start-Sleep 2
         # Screen off and deep sleep (Doze) for the whole dictation.
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
@@ -476,7 +477,7 @@ try {
         $state = Shell 'dumpsys deviceidle get deep'
         Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
         Start-Sleep 2
-        Tap '^Stop dictation$'; $stopped = Get-Date
+        Tap '^Stop$'; $stopped = Get-Date
         $text = Wait-Whole 300
         $ready = [math]::Round(((Get-Date) - $stopped).TotalSeconds)
         $words, $edits, $missing = [SpeechCheck]::Compare($reference, $text.Text, $false)
@@ -494,7 +495,7 @@ try {
     Invoke-Check 'killed-mid-transcription' {
         Set-Microphone
         Open-App
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 150
         Shell "am force-stop $pkg" | Out-Null
         $killed = Get-Text
@@ -514,7 +515,7 @@ try {
 
     Invoke-Check 'no-voice-and-microphone-taken' {
         Open-App
-        Tap '^Start dictation$'
+        Tap '^Start$'
         Start-Sleep 8
         $noVoice = (Get-Notifications) -match 'No voice heard'
         Adb emu gsm call 0199001234 | Out-Null
@@ -526,7 +527,7 @@ try {
         Start-Sleep 4
         $back = (Get-Notifications) -notmatch 'has the microphone'
         Open-App
-        Tap '^Stop dictation$'
+        Tap '^Stop$'
         $running = Test-StillRunning
         $ready = (Get-Notifications) -match 'Text copied|Text ready|Text not ready'
         ($noVoice -and $taken -and $back -and -not $running -and -not $ready),

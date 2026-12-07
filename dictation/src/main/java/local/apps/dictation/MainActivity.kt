@@ -298,7 +298,8 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     val thickness = 4.dp.toPx()
-                    val highest = (size.height - thickness) / 2
+                    // The highest wave stays clear of the frame above and of the toolbar below.
+                    val highest = (size.height - thickness) / 2 - LEVEL_CLEAR.toPx()
                     val points = (size.width / 2.dp.toPx()).toInt()
                     val path = Path()
                     for (i in 0..points) {
@@ -310,6 +311,9 @@ class MainActivity : ComponentActivity() {
                     }
                     drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
+            } else {
+                // The indicator keeps its place at the end of the row once the line has gone.
+                Spacer(Modifier.weight(1f))
             }
             val transcribing = stringResource(R.string.transcribing)
             AnimatedVisibility(working, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
@@ -446,7 +450,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         /** The gap between the frame and the toolbar, where the voice level shows. */
-        val LEVEL_ROOM = 32.dp
+        val LEVEL_ROOM = 48.dp
+        val LEVEL_CLEAR = 8.dp
         /** Room for an icon above a word, and the space around them. */
         val TOOLBAR_HEIGHT = 80.dp
         val ACTION_WIDTH = 72.dp

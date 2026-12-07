@@ -18,14 +18,14 @@ pub const FRAME_MS: u32 = 50;
 const FRAMES_PER_SECOND: u64 = 1000 / FRAME_MS as u64;
 
 /// How far above the background a frame is voice.
-const VOICE_ABOVE_BACKGROUND_DB: f32 = 6.0;
+pub(crate) const VOICE_ABOVE_BACKGROUND_DB: f32 = 6.0;
 /// Under this level a frame is never voice, whatever the background: the digital silence a
 /// microphone gives when another use holds it.
-const VOICE_FLOOR_DB: f32 = -70.0;
+pub(crate) const VOICE_FLOOR_DB: f32 = -70.0;
 /// Frames the background is measured over: the last 30 s.
-const BACKGROUND_FRAMES: usize = 30 * FRAMES_PER_SECOND as usize;
+pub(crate) const BACKGROUND_FRAMES: usize = 30 * FRAMES_PER_SECOND as usize;
 /// The share of those frames the background stays above.
-const BACKGROUND_QUANTILE: f32 = 0.1;
+pub(crate) const BACKGROUND_QUANTILE: f32 = 0.1;
 
 /// Sound kept before the first voiced frame and after the last one of a span, so that a soft
 /// start or end of word below the threshold stays in it.

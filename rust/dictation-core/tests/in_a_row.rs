@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use dictation_core::level::{self, RANGE_DB, SMOOTHING, VoiceLevel, THRESHOLD_DB};
+use dictation_core::level::{self, RANGE_DB, SMOOTHING, VoiceLevel};
 use dictation_core::transcription::journal_of;
 use dictation_core::{Moment, Recording, dictations};
 
@@ -101,30 +101,42 @@ fn a_text_never_copied_still_leaves_the_frame_at_the_next_start() {
 
 // ── The voice level ─────────────────────────────────────────────────────────────────────────
 
+/// A quiet room on a raw microphone, and the first level that counts as voice above it.
+const ROOM: f32 = -65.0;
+const FIRST_VOICE: f32 = ROOM + 6.0;
+
 #[test]
-fn the_level_is_nothing_under_the_threshold_and_full_above_its_window() {
-    assert_eq!(level::of_db(f32::NEG_INFINITY), 0.0);
-    assert_eq!(level::of_db(THRESHOLD_DB - 10.0), 0.0);
-    assert_eq!(level::of_db(THRESHOLD_DB), 0.0);
-    assert_eq!(level::of_db(THRESHOLD_DB + RANGE_DB), 1.0);
-    assert_eq!(level::of_db(0.0), 1.0);
+fn the_level_is_nothing_up_to_the_first_voice_and_full_above_its_window() {
+    assert_eq!(level::of_db(f32::NEG_INFINITY, ROOM), 0.0);
+    assert_eq!(level::of_db(ROOM, ROOM), 0.0);
+    assert_eq!(level::of_db(FIRST_VOICE, ROOM), 0.0);
+    assert_eq!(level::of_db(FIRST_VOICE + RANGE_DB, ROOM), 1.0);
+    assert_eq!(level::of_db(0.0, ROOM), 1.0);
 }
 
 #[test]
 fn a_soft_voice_already_shows_well() {
     // The square root lifts the low part of the window.
-    let quarter = level::of_db(THRESHOLD_DB + RANGE_DB / 4.0);
+    let quarter = level::of_db(FIRST_VOICE + RANGE_DB / 4.0, ROOM);
     assert!((quarter - 0.5).abs() < 1e-6, "{quarter}");
+}
+
+fn in_a_room() -> VoiceLevel {
+    let mut shown = VoiceLevel::default();
+    for _ in 0..20 {
+        shown.push(ROOM);
+    }
+    shown
 }
 
 #[test]
 fn the_level_glides_towards_the_voice_frame_by_frame() {
-    let mut shown = VoiceLevel::default();
+    let mut shown = in_a_room();
     assert_eq!(shown.value(), 0.0);
     shown.push(0.0);
     assert!((shown.value() - SMOOTHING).abs() < 1e-6);
     let mut last = shown.value();
-    for _ in 0..40 {
+    for _ in 0..20 {
         shown.push(0.0);
         assert!(shown.value() > last && shown.value() <= 1.0);
         last = shown.value();
@@ -132,6 +144,25 @@ fn the_level_glides_towards_the_voice_frame_by_frame() {
     assert!(last > 0.99);
     shown.push(f32::NEG_INFINITY);
     assert!(shown.value() < last);
+}
+
+#[test]
+fn a_voice_far_below_full_scale_shows_over_a_quiet_room() {
+    // A raw microphone has no gain: a voice at arm's length stays near -45 dB.
+    let mut shown = in_a_room();
+    for _ in 0..10 {
+        shown.push(-45.0);
+    }
+    assert!(shown.value() > 0.8, "{}", shown.value());
+}
+
+#[test]
+fn a_noisy_place_alone_shows_nothing() {
+    let mut shown = VoiceLevel::default();
+    for _ in 0..100 {
+        shown.push(-35.0);
+    }
+    assert_eq!(shown.value(), 0.0);
 }
 
 fn tone(rate: u32, seconds: f64, amplitude: f64) -> Vec<u8> {

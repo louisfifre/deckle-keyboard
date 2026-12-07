@@ -24,6 +24,9 @@ object Core {
 
     external fun heardVoice(handle: Long): Boolean
 
+    /** The voice level to show now, from 0 (silence) to 1. */
+    external fun level(handle: Long): Float
+
     /** Writes the real length into the file's header and frees [handle]. */
     external fun finish(handle: Long)
 
@@ -77,6 +80,6 @@ object Core {
     /** The text was copied: the sounds whose text is whole go. Returns how many went. */
     external fun giveBack(dir: String): Int
 
-    /** A new dictation starts: the texts already given back leave the screen. */
-    external fun clearGivenBack(dir: String)
+    /** The frame empties: every dictation whose text is whole leaves; the others stay until their text is made. */
+    external fun clear(dir: String)
 }

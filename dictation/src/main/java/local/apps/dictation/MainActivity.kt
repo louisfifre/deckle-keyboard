@@ -12,35 +12,48 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.FlexibleBottomAppBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,16 +63,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * The frame of the dictations' text, with a button that copies it all in its corner, and under
- * it the round button that starts and stops a dictation. Nothing else is written on the screen:
- * when the app has something to tell, a symbol shows in the frame's other corner, and a touch
- * says it in words. While the speech model is missing, a button fetches it, and the download
- * shows its progress.
+ * One screen, made for several dictations in a row: the frame of the text, and at the bottom a
+ * docked toolbar with Settings, Copy and the button that starts and stops a dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
+ * a voice. Nothing else is written on the screen: when the app has something to tell, a symbol
+ * shows in the frame's corner, and a touch says it in words. While the speech model is missing,
+ * one button fetches it, and the download shows its progress.
  */
 class MainActivity : ComponentActivity() {
 
@@ -96,14 +112,170 @@ class MainActivity : ComponentActivity() {
         val notice = if (refused) getString(R.string.mic_refused) else if (micTaken) getString(R.string.mic_taken)
             else if (noVoice) getString(R.string.no_voice) else RecordingService.notice.also { version }
         var noticeOpen by remember { mutableStateOf(false) }
+        var settingsOpen by remember { mutableStateOf(false) }
+        val clearOnStart = Settings.clearOnStart.on(this).also { version }
         val modelReady = ModelDownload.ready(this).also { version }
+
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            bottomBar = {
+                if (!modelReady) {
+                    ModelDownloadControl(Modifier.navigationBarsPadding().padding(16.dp))
+                } else {
+                    Toolbar(
+                        recording = recording,
+                        canCopy = text.isNotEmpty(),
+                        canClear = !clearOnStart && text.isNotEmpty(),
+                        onSettings = { settingsOpen = true },
+                        onCopy = { copy(text); Core.giveBack(dir) },
+                        onClear = { Core.clear(dir); version++ },
+                        onDictate = {
+                            refused = false
+                            if (recording) {
+                                startService(Intent(service).setAction(RecordingService.ACTION_STOP))
+                            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                startForegroundService(service)
+                            } else {
+                                permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+                            }
+                        },
+                    )
+                }
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                // The frame takes the whole screen above the toolbar. Its text scrolls inside it: it is
+                // a plain surface, not a card, because a card must not scroll inside on a phone.
+                Surface(
+                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                ) {
+                    Column {
+                        // A symbol only while there is something to tell. A touch opens a dialog, not a
+                        // tooltip: Material 3 keeps tooltips for what can be missed.
+                        if (notice != null) {
+                            IconButton(onClick = { noticeOpen = true }, Modifier.padding(start = 4.dp, top = 4.dp)) {
+                                Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
+                            }
+                        }
+                        // The newest words stay in view: each time the text grows, the frame follows its end.
+                        val scroll = rememberScrollState()
+                        LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
+                        Text(
+                            text,
+                            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
+                                .padding(start = 16.dp, end = 16.dp, top = if (notice == null) 16.dp else 0.dp, bottom = 16.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+                if (noticeOpen && notice != null) {
+                    AlertDialog(
+                        onDismissRequest = { noticeOpen = false },
+                        confirmButton = { TextButton(onClick = { noticeOpen = false }) { Text(stringResource(R.string.notice_close)) } },
+                        text = { Text(notice) },
+                    )
+                }
+
+                // In the gap between the frame and the toolbar, only while a dictation records.
+                if (recording) VoiceLevel(Modifier.align(Alignment.BottomCenter).padding(bottom = (LEVEL_ROOM - 10.dp) / 2))
+            }
+        }
+        if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false })
+    }
+
+    /**
+     * The docked toolbar across the bottom of the screen: each control shows its icon above one
+     * word, since an icon alone was misread. Material 3 pairs a floating toolbar with a FAB, never
+     * with an extended FAB, and four labelled buttons side by side do not fit a phone's width;
+     * the docked toolbar spaces its items evenly instead. The dictation button is the one filled
+     * button, and its word says the action it takes now. Clear joins only when the frame no
+     * longer clears itself.
+     */
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun Toolbar(
+        recording: Boolean,
+        canCopy: Boolean,
+        canClear: Boolean,
+        onSettings: () -> Unit,
+        onCopy: () -> Unit,
+        onClear: () -> Unit,
+        onDictate: () -> Unit,
+    ) {
+        FlexibleBottomAppBar(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            expandedHeight = TOOLBAR_HEIGHT,
+        ) {
+            Action(R.drawable.settings, R.string.settings, onClick = onSettings)
+            // Android 13 and later confirm a copy themselves: the app adds no message of its own.
+            Action(R.drawable.copy, R.string.copy, enabled = canCopy, onClick = onCopy)
+            if (canClear) Action(R.drawable.clear, R.string.clear, onClick = onClear)
+            Action(if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start, filled = true, onClick = onDictate)
+        }
+    }
+
+    /** One control of the toolbar: its icon above its word, both inside the button's own shape. */
+    @Composable
+    private fun Action(icon: Int, word: Int, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+        val content: @Composable RowScope.() -> Unit = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(painterResource(icon), contentDescription = null)
+                Text(stringResource(word), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+        val modifier = Modifier.widthIn(min = ACTION_WIDTH)
+        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        val shape = MaterialTheme.shapes.large
+        if (filled) Button(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
+        else TextButton(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
+    }
+
+    /**
+     * Whether the microphone hears a voice: Material 3's wavy line, flat in silence, its waves as
+     * high as the voice is loud. The height carries the level, so it reads without colour; with
+     * animations off the line stands still and changes height in steps.
+     */
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun VoiceLevel(modifier: Modifier) {
+        var level by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                level = RecordingService.level
+                delay(50)
+            }
+        }
+        val heard = stringResource(R.string.voice_heard)
+        val silent = stringResource(R.string.voice_silent)
+        val label = stringResource(R.string.voice_level)
+        LinearWavyProgressIndicator(
+            progress = { 1f },
+            modifier = modifier.width(LEVEL_WIDTH).clearAndSetSemantics {
+                contentDescription = label
+                stateDescription = if (level >= HEARD) heard else silent
+            },
+            stopSize = 0.dp,
+            amplitude = { level },
+        )
+    }
+
+    /**
+     * The model is missing: one button fetches it. While it downloads, a determinate wavy line and
+     * the percent in words, so that the progress reaches the user with colours and animations off,
+     * and in a few words what holds it when something does.
+     */
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun ModelDownloadControl(modifier: Modifier) {
         // The download is polled while the screen shows it: the download manager tells nothing by itself.
         var downloaded by remember { mutableStateOf<ModelDownload.Progress?>(null) }
         var perSecond by remember { mutableStateOf<Long?>(null) }
-        var stillSeconds by remember { mutableStateOf(0) }
-        LaunchedEffect(modelReady) {
+        var stillSeconds by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) {
             val seen = ArrayDeque<Long>()
-            while (!modelReady) {
+            while (true) {
                 val now = ModelDownload.progress(this@MainActivity)
                 if (downloaded != null && now == null) version++ // the download ended: the model may be whole
                 if (now == null) seen.clear() else {
@@ -116,122 +288,74 @@ class MainActivity : ComponentActivity() {
                 delay(1000)
             }
         }
-
-        // Material 3 color roles: surface containers make "hierarchy and nested containers". The page
-        // takes the default container tone, the text frame the lowest one: whiter in light, blacker in dark.
-        Scaffold(containerColor = MaterialTheme.colorScheme.surfaceContainer) { padding ->
-            Column(
-                Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // The frame takes the space the button leaves. Its text scrolls inside it: it is a plain
-                // surface, not a card, because a card must not scroll inside on a phone.
-                Surface(
-                    Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) { Column {
-                    Row(Modifier.padding(horizontal = 4.dp).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        // A symbol only while there is something to tell. A touch opens a dialog, not a
-                        // tooltip: Material 3 keeps tooltips for what can be missed.
-                        if (notice != null) {
-                            IconButton(onClick = { noticeOpen = true }) {
-                                Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-                        TextButton(onClick = { copy(text); Core.giveBack(dir) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.copy_all)) }
-                    }
-                    // The newest words stay in view: each time the text grows, the frame follows its end.
-                    val scroll = rememberScrollState()
-                    LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
-                    Text(
-                        text,
-                        Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                } }
-                if (noticeOpen && notice != null) {
-                    AlertDialog(
-                        onDismissRequest = { noticeOpen = false },
-                        confirmButton = { TextButton(onClick = { noticeOpen = false }) { Text(stringResource(R.string.notice_close)) } },
-                        text = { Text(notice) },
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                if (!modelReady) ModelRow(downloaded, perSecond, stillSeconds)
-                // Large filled icon button (96 dp), low on the screen to be in reach of the thumb.
-                // Round with the microphone when it would start; square with the stop sign while it records,
-                // as a selected toggle icon button turns square.
-                FilledIconButton(
-                    onClick = {
-                        refused = false
-                        if (recording) {
-                            startService(Intent(service).setAction(RecordingService.ACTION_STOP))
-                        } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            startForegroundService(service)
-                        } else {
-                            permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-                        }
-                    },
-                    shapes = IconButtonDefaults.shapes(
-                        shape = if (recording) IconButtonDefaults.largeSquareShape else IconButtonDefaults.largeRoundShape,
-                        pressedShape = IconButtonDefaults.largePressedShape,
-                    ),
-                    modifier = Modifier.padding(bottom = 24.dp).size(IconButtonDefaults.largeContainerSize()),
-                ) {
-                    Icon(
-                        painterResource(if (recording) R.drawable.stop else R.drawable.mic),
-                        // The label says the action the button takes now.
-                        contentDescription = stringResource(if (recording) R.string.stop else R.string.start),
-                        modifier = Modifier.size(IconButtonDefaults.largeIconSize),
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * The model is missing: a tonal button fetches it (the microphone keeps the screen's one
-     * high-emphasis place); while it downloads, a determinate linear indicator and the percent
-     * in words, so that the progress reaches the user with colours and animations off.
-     */
-    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-    @Composable
-    private fun ModelRow(downloaded: ModelDownload.Progress?, perSecond: Long?, stillSeconds: Int) {
         val total = ModelDownload.total()
-        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (downloaded == null) {
-                Text(
-                    stringResource(R.string.model_missing),
-                    Modifier.padding(bottom = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                FilledTonalButton(onClick = { ModelDownload.start(this@MainActivity); version++ }) {
+        val progress = downloaded
+        Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (progress == null) {
+                Button(onClick = { ModelDownload.start(this@MainActivity); version++ }) {
                     Text(stringResource(R.string.model_download, gigabytes(total)))
                 }
             } else {
-                val share = downloaded.bytes.toFloat() / total
+                val share = progress.bytes.toFloat() / total
                 LinearWavyProgressIndicator(progress = { share }, Modifier.fillMaxWidth())
                 val how = when {
-                    downloaded.waiting != null -> stringResource(downloaded.waiting)
+                    progress.waiting != null -> stringResource(progress.waiting)
                     stillSeconds >= 120 -> stringResource(R.string.model_still_minutes, stillSeconds / 60)
                     stillSeconds >= 10 -> stringResource(R.string.model_still_seconds, stillSeconds)
-                    perSecond != null -> stringResource(R.string.model_moving, "%.1f".format(perSecond / 1e6))
+                    perSecond != null -> stringResource(R.string.model_moving, "%.1f".format(perSecond!! / 1e6))
                     else -> null
                 }
                 Text(
                     stringResource(R.string.model_downloading, (share * 100).toInt(), gigabytes(total)) + (how?.let { "\n$it" } ?: ""),
                     Modifier.padding(top = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
         }
+    }
+
+    /**
+     * The settings, in a modal bottom sheet over the screen: two switches, then what the app knows
+     * of itself, to read, not to act on.
+     */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit) {
+        ModalBottomSheet(onDismissRequest = onClose) {
+            val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+                for ((label, setting) in listOf(R.string.settings_copy to Settings.copyOnStop, R.string.settings_clear to Settings.clearOnStart)) {
+                    val on = setting.on(this@MainActivity).also { version }
+                    ListItem(
+                        headlineContent = { Text(stringResource(label)) },
+                        trailingContent = { Switch(checked = on, onCheckedChange = null) },
+                        colors = colors,
+                        modifier = Modifier.toggleable(on, role = Role.Switch) { setting.set(this@MainActivity, it); version++ },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Info(
+                    R.string.settings_model,
+                    if (modelReady) stringResource(R.string.settings_model_ready, gigabytes(ModelDownload.total()))
+                    else stringResource(R.string.settings_model_missing),
+                )
+                RecordingService.engine.also { version }?.let {
+                    Info(R.string.settings_engine, stringResource(if (it == "npu") R.string.engine_npu else R.string.engine_processor))
+                }
+                Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+            }
+        }
+    }
+
+    @Composable
+    private fun Info(label: Int, value: String) {
+        ListItem(
+            headlineContent = { Text(stringResource(label)) },
+            supportingContent = { Text(value) },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        )
     }
 
     private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)
@@ -261,5 +385,16 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         RecordingService.onChange = null
         super.onPause()
+    }
+
+    private companion object {
+        /** The gap between the frame and the toolbar, where the voice level shows. */
+        val LEVEL_ROOM = 32.dp
+        /** Room for an icon above a word, and the space around them. */
+        val TOOLBAR_HEIGHT = 80.dp
+        val ACTION_WIDTH = 72.dp
+        val LEVEL_WIDTH = 96.dp
+        /** From this level on, the line says to a screen reader that a voice is heard. */
+        const val HEARD = 0.1f
     }
 }

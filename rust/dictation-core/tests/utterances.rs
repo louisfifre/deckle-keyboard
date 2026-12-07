@@ -245,9 +245,9 @@ fn copying_removes_only_the_sounds_whose_text_is_whole() {
     assert!(!whole.exists());
     assert!(half.exists());
     assert_eq!(dictations::untranscribed(dir.path(), None), vec![half.clone()]);
-    // The texts stay on screen until the next dictation starts; then the one given back goes.
+    // The texts stay on screen until the next dictation starts; then the whole one goes.
     assert_eq!(dictations::text(dir.path()), "Un.\n\nDeux.");
-    dictations::clear_given_back(dir.path());
+    dictations::clear(dir.path());
     assert_eq!(dictations::text(dir.path()), "Deux.");
 }
 

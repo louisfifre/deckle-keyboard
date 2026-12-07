@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -84,6 +86,16 @@ class RecordingService : Service() {
         var noVoice = false
             private set
 
+        /** The voice level the microphone hears now, from 0 to 1; 0 when nothing records. */
+        @Volatile
+        var level = 0f
+            private set
+
+        /** "npu" or "processor" once the model has loaded in this run of the app; null before. */
+        @Volatile
+        var engine: String? = null
+            private set
+
         /** Called on the main thread each time recording starts or stops, or text is added. */
         var onChange: (() -> Unit)? = null
     }
@@ -102,6 +114,11 @@ class RecordingService : Service() {
     private var madeText = false
     @Volatile
     private var recovered = false
+    /** Whether the text was put on the clipboard, and whether Android refused it. */
+    @Volatile
+    private var copied = false
+    @Volatile
+    private var copyRefused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -127,6 +144,8 @@ class RecordingService : Service() {
         lastWords = ""
         getSystemService(NotificationManager::class.java).cancel(READY)
         val dir = dictations(this)
+        // The frame empties at the tap, before the first words: only whole texts leave.
+        if (Settings.clearOnStart.on(this)) Core.clear(dir.path)
 
         val sound = microphone() ?: run { fail(); return }
         val now = LocalDateTime.now()
@@ -290,6 +309,7 @@ class RecordingService : Service() {
                     break
                 }
                 Core.append(handle, buffer, n)
+                level = Core.level(handle)
                 if (!heard) {
                     heard = Core.heardVoice(handle)
                     val quiet = !heard && SystemClock.elapsedRealtime() - started >= NO_VOICE_MS
@@ -313,6 +333,7 @@ class RecordingService : Service() {
         }
         micTaken = false
         noVoice = false
+        level = 0f
         // Only now is the file whole: the transcription may end its text.
         current = null
         if (failed) fail()
@@ -384,6 +405,7 @@ class RecordingService : Service() {
         val model = Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
         try {
             val engine = Core.engine(model)
+            RecordingService.engine = engine
             val refusal = Core.npuRefusal(model)
             Log.i(TAG, "model loaded in ${SystemClock.elapsedRealtime() - loadStarted} ms on $engine${if (refusal.isEmpty()) "" else ", AI chip refused: $refusal"}")
             // Which engine answered and how fast are in the log, for who builds the app, not on the screen.
@@ -416,18 +438,16 @@ class RecordingService : Service() {
     /** Makes the text of one dictation, step by step, until it is whole or the app stops. */
     private fun transcribeOne(sound: File, model: Long) {
         val handle = Core.openTranscriber(sound.path)
+        // A dictation taken up after the app died may hold text from before: it counts as said.
+        var said = sound !in recorded
         try {
             while (true) {
                 val ended = current != sound
                 val added = Core.step(handle, model, ended)
                 if (added.isNotEmpty()) {
                     Log.i(TAG, "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
-                    if (sound in recorded) {
-                        Core.clearGivenBack(dictations(this).path)
-                        madeText = true
-                    } else {
-                        recovered = true
-                    }
+                    said = true
+                    if (sound in recorded) madeText = true else recovered = true
                     if (!ended) {
                         lastWords = "$lastWords ${added.replace("\n\n", " ")}".trim().takeLast(LAST_WORDS * 2)
                         main.post { if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true)) }
@@ -436,6 +456,7 @@ class RecordingService : Service() {
                 }
                 if (Core.isWhole(handle)) {
                     Log.i(TAG, "text whole: ${sound.name}")
+                    if (said && Settings.copyOnStop.on(this)) copy()
                     main.post { onChange?.invoke() }
                     return
                 }
@@ -443,6 +464,27 @@ class RecordingService : Service() {
             }
         } finally {
             Core.freeTranscriber(handle)
+        }
+    }
+
+    /**
+     * Puts the frame's text on the clipboard, as Deckle does at every stop, then lets go of the
+     * sounds whose text is whole. The text is read at once, before a new start can clear it.
+     * Android lets an app write the clipboard from the background; should it refuse, the sound
+     * stays and the ready notification says to copy from the app.
+     */
+    private fun copy() {
+        val dir = dictations(this).path
+        val text = Core.text(dir)
+        if (text.isEmpty()) return
+        try {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+            Core.giveBack(dir)
+            copied = true
+            Log.i(TAG, "text copied: ${text.length} characters")
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "text not copied", e)
+            copyRefused = true
         }
     }
 
@@ -494,7 +536,7 @@ class RecordingService : Service() {
                     .build()
             )
         if (recording && shown.isNotEmpty()) builder.setStyle(Notification.BigTextStyle().bigText(if (notice == null) shown else "$notice\n$shown"))
-        if (recording) builder.addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+        if (recording) builder.addAction(Notification.Action.Builder(null, getString(R.string.notification_stop), stop).build())
         return builder.build()
     }
 
@@ -507,8 +549,23 @@ class RecordingService : Service() {
         val missing = Core.untranscribed(dictations(this).path, null).isNotEmpty()
         val made = madeText || recovered
         if (!made && !missing) return
-        val title = getString(if (!made) R.string.not_ready_title else if (missing) R.string.ready_part_title else R.string.ready_title)
-        val text = getString(if (!made) R.string.not_ready_text else if (missing) R.string.ready_part_text else if (recovered) R.string.ready_recovered else R.string.ready_text)
+        val title = getString(when {
+            !made -> R.string.not_ready_title
+            missing -> R.string.ready_part_title
+            copied && !copyRefused -> R.string.copied_title
+            else -> R.string.ready_title
+        })
+        val text = listOfNotNull(
+            if (recovered) getString(R.string.ready_recovered) else null,
+            when {
+                !made -> getString(R.string.not_ready_text)
+                missing -> getString(R.string.ready_part_text)
+                copyRefused -> getString(R.string.copy_refused)
+                !copied -> getString(R.string.ready_text)
+                else -> null
+            },
+        ).joinToString(" ")
+        madeText = false; recovered = false; copied = false; copyRefused = false
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(READY_CHANNEL, getString(R.string.ready_channel_name), NotificationManager.IMPORTANCE_LOW)
@@ -521,8 +578,7 @@ class RecordingService : Service() {
             Notification.Builder(this, READY_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
+                .apply { if (text.isNotEmpty()) setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)) }
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()

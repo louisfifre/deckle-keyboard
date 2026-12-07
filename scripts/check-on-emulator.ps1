@@ -113,131 +113,7 @@ try {
         Adb pull "/sdcard/$shot.png" "$out\screen-$shot.png" | Out-Null
         Shell "rm /sdcard/$shot.png" | Out-Null
     }
-    Invoke-Check 'screen' {
-        Open-App
-        # The label is a child of the button: the button's state is on the nearest node that acts or refuses to.
-        $copy = (Find-Node '^Tout copier$').SelectSingleNode('ancestor-or-self::node[@clickable="true" or @enabled="false"][1]')
-        # The frame is bare: no title, no sentence about an empty frame, no state line under it.
-        $empty = -not ($copy.OwnerDocument.SelectNodes('//node') | Where-Object { $_.text -match '^(Texte$|Aucun texte|Touche le micro)' })
-        Save-Screen 'light-idle'
-        Tap '^Commencer$'
-        Start-Sleep 3
-        $stopShown = [bool](Find-Node '^Arrêter$')
-        Save-Screen 'light-recording'
-        Shell 'cmd uimode night yes' | Out-Null
-        Start-Sleep 3
-        Save-Screen 'dark-recording'
-        Tap '^Arrêter$'
-        Start-Sleep 3
-        $startShown = [bool](Find-Node '^Commencer$')
-        Save-Screen 'dark-idle'
-        Shell 'cmd uimode night no' | Out-Null
-        Start-Sleep 2
-        ($empty -and $copy.enabled -eq 'false' -and $stopShown -and $startShown -and -not (Test-StillRunning)),
-            "frame bare, no title and no sentence: $empty", "copy button enabled with nothing to copy: $($copy.enabled)",
-            "button says Arrêter while recording: $stopShown", "button says Commencer once stopped: $startShown"
-    }
-
-    Invoke-Check 'locked-and-doze' {
-        Open-App
-        Tap '^Commencer$'; $start = Get-Date
-        Start-Sleep 2
-        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
-        $idle = Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle'
-        Start-Sleep 20
-        $state = Shell 'dumpsys deviceidle get deep'
-        Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
-        Start-Sleep 2
-        Tap '^Arrêter$'; $elapsed = ((Get-Date) - $start).TotalSeconds
-        Start-Sleep 1
-        $dictation = Get-Dictation
-        $ok = ($state.Trim() -eq 'IDLE') -and ($dictation.HeaderSeconds -gt $elapsed - 1.5) -and ($dictation.HeaderSeconds -le $elapsed + 0.5)
-        $ok, "doze: $($idle.Trim()) / deep state after 20 s: $($state.Trim())",
-            "$($dictation.Name) at $($dictation.Rate) Hz: $($dictation.HeaderSeconds) s written for $([math]::Round($elapsed, 2)) s between the two taps"
-    }
-
-    Invoke-Check 'stop-from-notification' {
-        Open-App
-        Tap '^Commencer$'
-        Start-Sleep 8
-        Shell 'cmd statusbar expand-notifications' | Out-Null
-        Start-Sleep 2
-        # A notification below another one is shown folded, its buttons hidden: unfold the dictation's.
-        try { Find-Node '^(Arrêter|ARRÊTER)$' | Out-Null } catch {
-            $null = (Find-Node '^Enregistre$').bounds -match '\[\d+,(\d+)\]'
-            $titleY = [int]$Matches[1]
-            $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
-            $expand = $xml.SelectNodes('//node') | Where-Object { $_.'content-desc' -match '^(Expand|Développer)' } |
-                Sort-Object { $null = $_.bounds -match '\[\d+,(\d+)\]'; [math]::Abs([int]$Matches[1] - $titleY) } | Select-Object -First 1
-            $null = $expand.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
-            Shell "input tap $(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)" | Out-Null
-            Start-Sleep 1
-        }
-        Tap '^(Arrêter|ARRÊTER)$'
-        Start-Sleep 2
-        Shell 'cmd statusbar collapse' | Out-Null
-        $dictation = Get-Dictation; $running = Test-StillRunning
-        ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 7 -and -not $running),
-            "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
-    }
-
-    Invoke-Check 'stop-from-app' {
-        Open-App
-        Tap '^Commencer$'
-        Start-Sleep 6
-        Tap '^Arrêter$'
-        Start-Sleep 2
-        $dictation = Get-Dictation; $running = Test-StillRunning
-        ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 5 -and -not $running),
-            "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
-    }
-
-    Invoke-Check 'killed-mid-dictation' {
-        Open-App
-        Tap '^Commencer$'
-        Start-Sleep 10
-        Shell "am force-stop $pkg" | Out-Null
-        Start-Sleep 1
-        $killed = Get-Dictation
-        Open-App
-        $repaired = Get-Dictation
-        ($killed.HeaderSeconds -eq 0 -and $killed.FileSeconds -gt 9 -and $repaired.HeaderSeconds -eq $killed.FileSeconds -and $repaired.Rate -eq $killed.Rate),
-            "after the kill: $($killed.Name) holds $($killed.FileSeconds) s of sound at $($killed.Rate) Hz, header says $($killed.HeaderSeconds) s",
-            "after reopening: header says $($repaired.HeaderSeconds) s at $($repaired.Rate) Hz"
-    }
-
-    Invoke-Check 'quick-settings-tile' {
-        $tile = "$pkg/.DictationTile"
-        Shell "cmd statusbar add-tile $tile" | Out-Null
-        Shell 'locksettings set-pin 1234' | Out-Null
-        # From the screen locked by a PIN: the screen goes off, comes back on the lock, and the tile is touched.
-        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
-        Start-Sleep 2
-        Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
-        Start-Sleep 1
-        $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
-        Shell 'cmd statusbar expand-settings' | Out-Null
-        Start-Sleep 2
-        Tap '^Dictée$'
-        $started = $false
-        for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
-        Start-Sleep 4
-        $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
-        Shell 'cmd statusbar expand-settings' | Out-Null
-        Start-Sleep 2
-        Tap '^Dictée$'
-        Start-Sleep 4
-        $stopped = -not (Test-StillRunning)
-        $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
-        Shell 'locksettings clear --old 1234; cmd statusbar collapse; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
-        $dictation = Get-Dictation
-        ($started -and $stopped -and $stillLocked -and $dictation.HeaderSeconds -gt 2),
-            "screen locked by a PIN all along: $stillLocked",
-            "lock screen before the touch: $locked", "recording after the first touch: $started (notifications of the app: $notified)",
-            "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
-    }
-
-    # ── The text ──────────────────────────────────────────────────────────────────────────
+    # The model first: without it the screen offers only its download, and no dictation starts.
     # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
     # microphone, in real time. The dictation is spoken by Windows' French voice.
 
@@ -256,10 +132,10 @@ try {
             return 'pushed from the PC'
         }
         $started = Get-Date
-        try { Tap '^Télécharger le modèle' } catch { return 'already on the emulator' }
+        try { Tap '^Download speech model' } catch { return 'already on the emulator' }
         while (((Get-Date) - $started).TotalMinutes -lt 60) {
             Start-Sleep 15
-            try { Find-Node '^Télécharg' | Out-Null } catch { return "downloaded by the app in $([math]::Round(((Get-Date) - $started).TotalMinutes, 1)) min" }
+            try { Find-Node '^(Download speech model|Downloading)' | Out-Null } catch { return "downloaded by the app in $([math]::Round(((Get-Date) - $started).TotalMinutes, 1)) min" }
         }
         throw 'the model was not downloaded within an hour'
     }
@@ -273,7 +149,7 @@ try {
 
     Invoke-Check 'model-download' {
         if ($ModelDir) { return $true, 'skipped: the model is pushed from the PC' }
-        $percent = { try { if ((Find-Node '^Téléchargement du modèle :').text -match '(\d+) %') { [int]$Matches[1] } } catch { $null } }
+        $percent = { try { if ((Find-Node '^Downloading: ').text -match '(\d+)%') { [int]$Matches[1] } } catch { $null } }
         $says = { param($pattern, [int]$minutes = 1)
             $deadline = (Get-Date).AddMinutes($minutes)
             do { try { if (Find-Node $pattern) { return $true } } catch {} } while ((Get-Date) -lt $deadline)
@@ -282,17 +158,17 @@ try {
         Shell "rm -rf $modelOnPhone; settings put global download_manager_recommended_max_bytes_over_mobile 100000000; svc wifi disable" | Out-Null
         Start-Sleep 5
         Open-App
-        Tap '^Télécharger le modèle'
-        $wifiTold = & $says 'Attend le Wi-Fi' 15
+        Tap '^Download speech model'
+        $wifiTold = & $says '^Waiting for Wi-Fi' 15
         $held = & $percent
         Shell 'svc wifi enable' | Out-Null
-        $movingTold = & $says 'Avance : '
+        $movingTold = & $says ' MB/s$'
         $deadline = (Get-Date).AddMinutes(15)
         while ((& $percent) -lt 10 -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
         Shell 'svc wifi disable; svc data disable' | Out-Null
         Start-Sleep 10
         $cut = & $percent
-        $waitTold = & $says 'Attend le (réseau|Wi-Fi)'
+        $waitTold = & $says '^Waiting for (the network|Wi-Fi)'
         Start-Sleep 10
         Shell 'svc wifi enable; svc data enable' | Out-Null
         Start-Sleep 15
@@ -323,6 +199,161 @@ try {
     $modelSource = Install-Model
     Write-Host "model: $modelSource"
 
+    # The screen as Android describes it now: every node of the app, and what a user can touch.
+    function Get-Screen {
+        $null = Find-Node '^(Start|Stop) dictation$'
+        $nodes = ([xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")).SelectNodes('//node') | Where-Object { $_.package -eq $pkg }
+        [pscustomobject]@{
+            # The label of each control: its own, or the one of the icon or text inside it.
+            Controls = @($nodes | Where-Object { $_.clickable -eq 'true' } | ForEach-Object {
+                $label = @($_.'content-desc', $_.text) + @($_.SelectNodes('.//node') | ForEach-Object { $_.'content-desc'; $_.text }) | Where-Object { $_ } | Select-Object -First 1
+                "$label$(if ($_.enabled -eq 'false') { ' (disabled)' })"
+            } | Sort-Object)
+            Texts = @($nodes | Where-Object { $_.text } | ForEach-Object text)
+            Labels = @($nodes | Where-Object { $_.'content-desc' } | ForEach-Object 'content-desc')
+        }
+    }
+
+    # The screen in light and dark, idle and recording, and the settings: the controls are only
+    # the toolbar's, nothing is written while the frame is empty, and the button says its action.
+    Invoke-Check 'screen' {
+        Open-App
+        $idle = Get-Screen
+        Save-Screen 'light-idle'
+        Tap '^Start dictation$'
+        Start-Sleep 3
+        $recording = Get-Screen
+        Save-Screen 'light-recording'
+        Shell 'cmd uimode night yes' | Out-Null
+        Start-Sleep 3
+        Save-Screen 'dark-recording'
+        Tap '^Stop dictation$'
+        Start-Sleep 3
+        $stopped = Get-Screen
+        Save-Screen 'dark-idle'
+        Tap '^Settings$'
+        Start-Sleep 2
+        $settings = (Find-Node '^Copy text when a dictation stops$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ }
+        Save-Screen 'dark-settings'
+        Shell 'input keyevent KEYCODE_BACK' | Out-Null
+        Shell 'cmd uimode night no' | Out-Null
+        Start-Sleep 2
+        $toolbar = 'Copy text (disabled)', 'Settings', 'Start dictation'
+        $idleOk = -not (Compare-Object $idle.Controls $toolbar) -and $idle.Texts.Count -eq 0
+        $recordingOk = -not (Compare-Object $recording.Controls ('Copy text (disabled)', 'Settings', 'Stop dictation')) -and 'Voice level' -in $recording.Labels
+        $stoppedOk = -not (Compare-Object $stopped.Controls $toolbar)
+        $settingsOk = 'Clear text when a dictation starts' -in $settings -and 'Speech model' -in $settings -and 'Version' -in $settings -and
+            -not ($settings -match 'Remove|engine')
+        ($idleOk -and $recordingOk -and $stoppedOk -and $settingsOk -and -not (Test-StillRunning)),
+            "idle, empty frame: controls $($idle.Controls -join ', '); texts: $($idle.Texts -join ' | ')",
+            "recording: controls $($recording.Controls -join ', '); voice level shown: $('Voice level' -in $recording.Labels)",
+            "stopped: controls $($stopped.Controls -join ', ')",
+            "settings sheet: $($settings -join ' | ')"
+    }
+
+    Invoke-Check 'locked-and-doze' {
+        Open-App
+        Tap '^Start dictation$'; $start = Get-Date
+        Start-Sleep 2
+        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
+        $idle = Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle'
+        Start-Sleep 20
+        $state = Shell 'dumpsys deviceidle get deep'
+        Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
+        Start-Sleep 2
+        Tap '^Stop dictation$'; $elapsed = ((Get-Date) - $start).TotalSeconds
+        Start-Sleep 1
+        $dictation = Get-Dictation
+        $ok = ($state.Trim() -eq 'IDLE') -and ($dictation.HeaderSeconds -gt $elapsed - 1.5) -and ($dictation.HeaderSeconds -le $elapsed + 0.5)
+        $ok, "doze: $($idle.Trim()) / deep state after 20 s: $($state.Trim())",
+            "$($dictation.Name) at $($dictation.Rate) Hz: $($dictation.HeaderSeconds) s written for $([math]::Round($elapsed, 2)) s between the two taps"
+    }
+
+    Invoke-Check 'stop-from-notification' {
+        Open-App
+        Tap '^Start dictation$'
+        Start-Sleep 8
+        Shell 'cmd statusbar expand-notifications' | Out-Null
+        Start-Sleep 2
+        # A notification below another one is shown folded, its buttons hidden: unfold the dictation's.
+        try { Find-Node '^(Stop|STOP)$' | Out-Null } catch {
+            $null = (Find-Node '^Recording$').bounds -match '\[\d+,(\d+)\]'
+            $titleY = [int]$Matches[1]
+            $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
+            $expand = $xml.SelectNodes('//node') | Where-Object { $_.'content-desc' -match '^Expand' } |
+                Sort-Object { $null = $_.bounds -match '\[\d+,(\d+)\]'; [math]::Abs([int]$Matches[1] - $titleY) } | Select-Object -First 1
+            $null = $expand.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
+            Shell "input tap $(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)" | Out-Null
+            Start-Sleep 1
+        }
+        Tap '^(Stop|STOP)$'
+        Start-Sleep 2
+        Shell 'cmd statusbar collapse' | Out-Null
+        $dictation = Get-Dictation; $running = Test-StillRunning
+        ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 7 -and -not $running),
+            "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
+    }
+
+    Invoke-Check 'stop-from-app' {
+        Open-App
+        Tap '^Start dictation$'
+        Start-Sleep 6
+        Tap '^Stop dictation$'
+        Start-Sleep 2
+        $dictation = Get-Dictation; $running = Test-StillRunning
+        ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 5 -and -not $running),
+            "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
+    }
+
+    Invoke-Check 'killed-mid-dictation' {
+        Open-App
+        Tap '^Start dictation$'
+        Start-Sleep 10
+        Shell "am force-stop $pkg" | Out-Null
+        Start-Sleep 1
+        $killed = Get-Dictation
+        Open-App
+        $repaired = Get-Dictation
+        ($killed.HeaderSeconds -eq 0 -and $killed.FileSeconds -gt 9 -and $repaired.HeaderSeconds -eq $killed.FileSeconds -and $repaired.Rate -eq $killed.Rate),
+            "after the kill: $($killed.Name) holds $($killed.FileSeconds) s of sound at $($killed.Rate) Hz, header says $($killed.HeaderSeconds) s",
+            "after reopening: header says $($repaired.HeaderSeconds) s at $($repaired.Rate) Hz"
+    }
+
+    Invoke-Check 'quick-settings-tile' {
+        $tile = "$pkg/.DictationTile"
+        Shell "cmd statusbar add-tile $tile" | Out-Null
+        Shell 'locksettings set-pin 1234' | Out-Null
+        # From the screen locked by a PIN: the screen goes off, comes back on the lock, and the tile is touched.
+        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
+        Start-Sleep 2
+        Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
+        Start-Sleep 1
+        $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
+        Shell 'cmd statusbar expand-settings' | Out-Null
+        Start-Sleep 2
+        Tap '^Dictation$'
+        $started = $false
+        for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
+        Start-Sleep 4
+        $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
+        Shell 'cmd statusbar expand-settings' | Out-Null
+        Start-Sleep 2
+        Tap '^Dictation$'
+        Start-Sleep 4
+        $stopped = -not (Test-StillRunning)
+        $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
+        Shell 'locksettings clear --old 1234; cmd statusbar collapse; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
+        $dictation = Get-Dictation
+        ($started -and $stopped -and $stillLocked -and $dictation.HeaderSeconds -gt 2),
+            "screen locked by a PIN all along: $stillLocked",
+            "lock screen before the touch: $locked", "recording after the first touch: $started (notifications of the app: $notified)",
+            "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
+    }
+
+    # ── The text ──────────────────────────────────────────────────────────────────────────
+    # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
+    # microphone, in real time. The dictation is spoken by Windows' French voice.
+
     $speechFile = "$out\speech.wav"
     $speechSeconds = New-SpeechRecording "$root\scripts\fixtures\long-dictation.fr.txt" $speechFile
     $reference = Get-Content -Raw -Encoding UTF8 "$root\scripts\fixtures\long-dictation.fr.txt"
@@ -332,8 +363,10 @@ try {
     }
     # The newest dictation's journal: its text, and whether it is whole (its last line has no text).
     function Get-Text {
-        $name = (Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_ -like '*.wav' } | Select-Object -First 1
-        $journal = (Shell "run-as $pkg cat files/dictations/$($name.Trim() -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() }
+        # The journal, not the sound: a copied dictation's sound is gone.
+        $name = ((Shell "run-as $pkg ls files/dictations").Split("`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '*.txt' } | Sort-Object -Descending | Select-Object -First 1) -replace '\.txt$', '.wav'
+        if (-not $name) { return [pscustomobject]@{ Name = ''; Text = ''; Pauses = 0; Whole = $false } }
+        $journal = (Shell "run-as $pkg cat files/dictations/$($name -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() }
         $text = ($journal | Where-Object { $_ -match "`t" } | ForEach-Object { ($_ -split "`t")[-1].Trim() } | Where-Object { $_ }) -join ' '
         $pauses = @($journal | Where-Object { $_ -match "^\d+`tpause`t" }).Count
         [pscustomobject]@{ Name = $name.Trim(); Text = $text; Pauses = $pauses; Whole = [bool]($journal -and $journal[-1].Trim() -match '^\d+$') }
@@ -347,13 +380,94 @@ try {
         }
         Get-Text
     }
+    # The phone's clipboard: this image has no shell command that reads it, so it is pasted into
+    # the search field of Android's settings and read there. Empty when nothing was pasted.
+    function Get-PhoneClipboard {
+        Shell 'am start -W -a android.settings.SETTINGS' | Out-Null
+        Start-Sleep 2
+        Tap '^Search [Ss]ettings$'
+        Start-Sleep 2
+        Shell 'input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL; input keyevent 279' | Out-Null
+        Start-Sleep 2
+        $field = (Find-Node '.').OwnerDocument.SelectNodes('//node') | Where-Object { $_.'resource-id' -like '*open_search_view_edit_text' } | Select-Object -First 1
+        Shell "am force-stop com.android.settings; am force-stop com.google.android.settings.intelligence" | Out-Null
+        if (-not $field -or $field.text -match '^Search settings$') { return '' }
+        $field.text
+    }
+    function Get-Words([string]$text) { ($text -replace '[^\p{L}\p{N}\s]', ' ').ToLowerInvariant() -split '\s+' | Where-Object { $_ } }
+    # The search field holds one line: two texts are the same when their words are.
+    function Test-Same([string]$a, [string]$b) { [bool]$a -and ((Get-Words $a) -join ' ') -eq ((Get-Words $b) -join ' ') }
+
+    # Three dictations in a row, as a user makes them: each stop copies its text and only its
+    # text, each start empties the frame, and a dictation where nothing is said copies nothing.
+    Invoke-Check 'dictations-in-a-row' {
+        $phrases = 'Le chat dort sur le canapé du salon.', 'Demain matin, nous partirons à la montagne avec les enfants.'
+        $sounds = foreach ($i in 0, 1) {
+            Set-Content -Encoding UTF8 "$out\phrase-$i.txt" $phrases[$i]
+            $seconds = New-SpeechRecording "$out\phrase-$i.txt" "$out\phrase-$i.wav"
+            Remove-Item "$out\phrase-$i.txt"
+            [pscustomobject]@{ Path = "$out\phrase-$i.wav"; Seconds = $seconds }
+        }
+        $say = { param($sound)
+            Adb push $sound.Path /data/local/tmp/test-microphone.wav | Out-Null
+            Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
+            Open-App
+            Tap '^Start dictation$'
+            Start-Sleep ([int]$sound.Seconds + 2)
+            Tap '^Stop dictation$'
+            Wait-Whole 180
+        }
+        # A text matches a phrase when most of the phrase's words are in it.
+        $fits = { param($text, $phrase)
+            $said = @(Get-Words $phrase); $heard = @(Get-Words $text)
+            @($said | Where-Object { $_ -in $heard }).Count * 10 -ge $said.Count * 7
+        }
+
+        $first = & $say $sounds[0]
+        Start-Sleep 3
+        $clip1 = Get-PhoneClipboard
+        Open-App
+        $shown1 = [bool](Find-Node ([regex]::Escape(($first.Text -split ' ')[0..2] -join ' ')))
+        $told1 = (Get-Notifications) -match 'Text copied'
+
+        Adb push $sounds[1].Path /data/local/tmp/test-microphone.wav | Out-Null
+        Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
+        Tap '^Start dictation$'
+        Start-Sleep 1
+        $screen = Get-Screen
+        $cleared = -not ($screen.Texts -match [regex]::Escape(($first.Text -split ' ')[0..2] -join ' '))
+        Start-Sleep ([int]$sounds[1].Seconds + 1)
+        Tap '^Stop dictation$'
+        $second = Wait-Whole 180
+        Start-Sleep 3
+        $clip2 = Get-PhoneClipboard
+        Open-App
+        $shown2 = [bool](Find-Node ([regex]::Escape(($second.Text -split ' ')[0..2] -join ' ')))
+
+        Shell "run-as $pkg rm -f files/test-microphone.wav; rm -f /data/local/tmp/test-microphone.wav" | Out-Null
+        Tap '^Start dictation$'
+        Start-Sleep 5
+        Tap '^Stop dictation$'
+        Start-Sleep 5
+        $clip3 = Get-PhoneClipboard
+        $sounds | ForEach-Object { Remove-Item $_.Path }
+
+        $ok1 = $first.Whole -and (& $fits $first.Text $phrases[0]) -and (Test-Same $clip1 $first.Text) -and $shown1 -and $told1
+        $ok2 = $cleared -and $second.Whole -and (& $fits $second.Text $phrases[1]) -and (Test-Same $clip2 $second.Text) -and $shown2
+        $ok3 = $clip2 -and (Test-Same $clip3 $clip2)
+        ($ok1 -and $ok2 -and $ok3),
+            "1: text '$($first.Text)'; clipboard '$clip1'; shown: $shown1; notification says copied: $told1",
+            "2: frame empty right after the start: $cleared; text '$($second.Text)'; clipboard '$clip2'; shown: $shown2",
+            "3: nothing said; clipboard after the stop: '$clip3'"
+    }
+
     # The engine and its speed are in the log, no longer on the screen.
     $readyNote = { (((& $adb -e logcat -d -s Dictation) -match 'model loaded|times real time' | Select-Object -Last 2) -replace '^.*Dictation: ', '') -join ' / ' }
 
     Invoke-Check 'long-dictation-locked' {
         Set-Microphone
         Open-App
-        Tap '^Commencer$'; $start = Get-Date
+        Tap '^Start dictation$'; $start = Get-Date
         Start-Sleep 2
         # Screen off and deep sleep (Doze) for the whole dictation.
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
@@ -362,7 +476,7 @@ try {
         $state = Shell 'dumpsys deviceidle get deep'
         Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
         Start-Sleep 2
-        Tap '^Arrêter$'; $stopped = Get-Date
+        Tap '^Stop dictation$'; $stopped = Get-Date
         $text = Wait-Whole 300
         $ready = [math]::Round(((Get-Date) - $stopped).TotalSeconds)
         $words, $edits, $missing = [SpeechCheck]::Compare($reference, $text.Text, $false)
@@ -380,7 +494,7 @@ try {
     Invoke-Check 'killed-mid-transcription' {
         Set-Microphone
         Open-App
-        Tap '^Commencer$'
+        Tap '^Start dictation$'
         Start-Sleep 150
         Shell "am force-stop $pkg" | Out-Null
         $killed = Get-Text
@@ -388,7 +502,7 @@ try {
         $text = Wait-Whole 300
         $words, $edits, $missing = [SpeechCheck]::Compare($reference, $text.Text, $true)
         Start-Sleep 5
-        $told = (Get-Notifications) -match 'dictée interrompue est revenu'
+        $told = (Get-Notifications) -match 'stopped dictation is back'
         $ok = (-not $killed.Whole) -and $text.Whole -and $text.Text.StartsWith($killed.Text) -and ($missing * 100 -le $words) -and $told
         $ok, "killed after 150 s of dictation: $($killed.Text.Split(' ').Count) words written, text whole: $($killed.Whole)",
             "a notification says the text of the stopped dictation came back: $told",
@@ -400,30 +514,25 @@ try {
 
     Invoke-Check 'no-voice-and-microphone-taken' {
         Open-App
-        $before = ((Get-Text).Text -split ' ')[0..5] -join ' '
-        Tap '^Tout copier$'
-        Tap '^Commencer$'
+        Tap '^Start dictation$'
         Start-Sleep 8
-        $noVoice = (Get-Notifications) -match 'Aucune voix entendue'
+        $noVoice = (Get-Notifications) -match 'No voice heard'
         Adb emu gsm call 0199001234 | Out-Null
         Start-Sleep 3
         Adb emu gsm accept 0199001234 | Out-Null
         Start-Sleep 4
-        $taken = (Get-Notifications) -match 'Le micro est pris'
+        $taken = (Get-Notifications) -match 'has the microphone'
         Adb emu gsm cancel 0199001234 | Out-Null
         Start-Sleep 4
-        $back = (Get-Notifications) -notmatch 'Le micro est pris'
+        $back = (Get-Notifications) -notmatch 'has the microphone'
         Open-App
-        Tap '^Arrêter$'
+        Tap '^Stop dictation$'
         $running = Test-StillRunning
-        $ready = (Get-Notifications) -match 'Texte prêt|Texte pas encore prêt'
-        Open-App
-        $kept = [bool](Find-Node ([regex]::Escape($before)))
-        ($noVoice -and $taken -and $back -and -not $running -and -not $ready -and $kept),
+        $ready = (Get-Notifications) -match 'Text copied|Text ready|Text not ready'
+        ($noVoice -and $taken -and $back -and -not $running -and -not $ready),
             "after 8 s without a voice, the notification says no voice is heard: $noVoice",
             "during a call, it says the microphone is taken: $taken; once the call ends, it no longer does: $back",
-            "service still running: $running; a notification says a text is ready although nothing was said: $ready",
-            "the text copied before stays on screen: $kept"
+            "service still running: $running; a notification says a text is ready although nothing was said: $ready"
     }
 
     Invoke-Check 'part-missing-told' {
@@ -432,7 +541,7 @@ try {
         Shell "am force-stop $pkg" | Out-Null
         Open-App
         Start-Sleep 20
-        $told = (Get-Notifications) -match 'Texte pas encore prêt'
+        $told = (Get-Notifications) -match 'Text not ready yet'
         $kept = (Shell "run-as $pkg ls files/dictations") -match '2000-01-01'
         Shell "run-as $pkg rm -f $damaged files/dictations/dictation-2000-01-01T00-00-00.txt" | Out-Null
         ($told -and $kept), "a notification says the text is not ready yet: $told", "the damaged sound is kept: $kept"

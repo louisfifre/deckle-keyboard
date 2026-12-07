@@ -72,8 +72,7 @@ import kotlinx.coroutines.delay
 
 /**
  * One screen, made for several dictations in a row: the frame of the text, and at the bottom a
- * floating toolbar with Settings and Copy, paired with the button that starts and stops a
- * dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
+ * docked toolbar with Settings, Copy and the button that starts and stops a dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
  * a voice. Nothing else is written on the screen: when the app has something to tell, a symbol
  * shows in the frame's corner, and a touch says it in words. While the speech model is missing,
  * one button fetches it, and the download shows its progress.

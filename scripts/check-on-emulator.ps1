@@ -168,7 +168,7 @@ try {
         Start-Sleep 5
         Open-App
         Tap '^Download speech model'
-        $wifiTold = & $says '^Waiting for Wi-Fi' 15
+        $wifiTold = & $says '(?m)^Waiting for Wi-Fi' 15
         $held = & $percent
         Shell 'svc wifi enable' | Out-Null
         $movingTold = & $says ' MB/s$'
@@ -177,7 +177,7 @@ try {
         Shell 'svc wifi disable; svc data disable' | Out-Null
         Start-Sleep 10
         $cut = & $percent
-        $waitTold = & $says '^Waiting for (the network|Wi-Fi)'
+        $waitTold = & $says '(?m)^Waiting for (the network|Wi-Fi)'
         Start-Sleep 10
         Shell 'svc wifi enable; svc data enable' | Out-Null
         Start-Sleep 15
@@ -380,7 +380,7 @@ try {
         # The journal, not the sound: a copied dictation's sound is gone.
         $name = ((Shell "run-as $pkg ls files/dictations").Split("`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '*.txt' } | Sort-Object -Descending | Select-Object -First 1) -replace '\.txt$', '.wav'
         if (-not $name) { return [pscustomobject]@{ Name = ''; Text = ''; Pauses = 0; Whole = $false } }
-        $journal = (Shell "run-as $pkg cat files/dictations/$($name -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() }
+        $journal = @((Shell "run-as $pkg cat files/dictations/$($name -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() })
         $text = ($journal | Where-Object { $_ -match "`t" } | ForEach-Object { ($_ -split "`t")[-1].Trim() } | Where-Object { $_ }) -join ' '
         $pauses = @($journal | Where-Object { $_ -match "^\d+`tpause`t" }).Count
         [pscustomobject]@{ Name = $name.Trim(); Text = $text; Pauses = $pauses; Whole = [bool]($journal -and $journal[-1].Trim() -match '^\d+$') }

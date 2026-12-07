@@ -11,7 +11,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -178,8 +197,10 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // In the gap between the frame and the toolbar, only while a dictation records.
-                if (recording) VoiceLevel(Modifier.align(Alignment.BottomCenter).padding(bottom = (LEVEL_ROOM - 10.dp) / 2))
+                // In the gap between the frame and the toolbar, only while a dictation records or its text is made.
+                if (recording || RecordingService.transcribing.also { version }) {
+                    Feedback(recording, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = 16.dp))
+                }
             }
         }
         if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false })
@@ -233,32 +254,68 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Whether the microphone hears a voice: Material 3's wavy line, flat in silence, its waves as
-     * high as the voice is loud. The height carries the level, so it reads without colour; with
-     * animations off the line stands still and changes height in steps.
+     * What the app does with the voice, on one row. While a dictation records, a line across the
+     * frame's width shows whether the microphone hears a voice: flat in silence, its waves as high
+     * as the voice is loud, highest in the middle and still at both ends. Material 3's wavy line
+     * cannot do that: it keeps one height along its length and eases every change of it, so the
+     * line is drawn here. While the text of an utterance is being made, or the speech model loads,
+     * Material 3's loading indicator comes in at the end of the row and the line gives it room.
+     * The height carries the level, so it reads without colour; with animations off the waves
+     * stand still and change height in steps.
      */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun VoiceLevel(modifier: Modifier) {
+    private fun Feedback(recording: Boolean, modifier: Modifier) {
         var level by remember { mutableFloatStateOf(0f) }
+        var phase by remember { mutableFloatStateOf(0f) }
+        var working by remember { mutableStateOf(false) }
+        val still = remember {
+            android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }
         LaunchedEffect(Unit) {
+            var last = withFrameNanos { it }
             while (true) {
-                level = RecordingService.level
-                delay(50)
+                withFrameNanos { now ->
+                    val heard = RecordingService.level
+                    level = if (still) heard else level + (heard - level) * FOLLOW
+                    if (!still) phase += (now - last) / 1e9f * WAVES_PER_SECOND * 2 * PI.toFloat()
+                    last = now
+                    val since = RecordingService.workingSince
+                    working = since != 0L && SystemClock.elapsedRealtime() - since >= WORKING_AFTER_MS
+                }
             }
         }
-        val heard = stringResource(R.string.voice_heard)
-        val silent = stringResource(R.string.voice_silent)
-        val label = stringResource(R.string.voice_level)
-        LinearWavyProgressIndicator(
-            progress = { 1f },
-            modifier = modifier.width(LEVEL_WIDTH).clearAndSetSemantics {
-                contentDescription = label
-                stateDescription = if (level >= HEARD) heard else silent
-            },
-            stopSize = 0.dp,
-            amplitude = { level },
-        )
+        Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (recording) {
+                val heard = stringResource(R.string.voice_heard)
+                val silent = stringResource(R.string.voice_silent)
+                val label = stringResource(R.string.voice_level)
+                val color = MaterialTheme.colorScheme.primary
+                Canvas(
+                    Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics {
+                        contentDescription = label
+                        stateDescription = if (level >= HEARD) heard else silent
+                    }
+                ) {
+                    val thickness = 4.dp.toPx()
+                    val highest = (size.height - thickness) / 2
+                    val points = (size.width / 2.dp.toPx()).toInt()
+                    val path = Path()
+                    for (i in 0..points) {
+                        val along = i / points.toFloat()
+                        val x = thickness / 2 + along * (size.width - thickness)
+                        val swell = sin(PI.toFloat() * along).let { it * it }
+                        val y = size.height / 2 + level * highest * swell * sin(2 * PI.toFloat() * x / WAVE_LENGTH.toPx() - phase)
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+            val transcribing = stringResource(R.string.transcribing)
+            AnimatedVisibility(working, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                LoadingIndicator(Modifier.padding(start = if (recording) 8.dp else 0.dp).size(24.dp).semantics { contentDescription = transcribing })
+            }
+        }
     }
 
     /**
@@ -393,7 +450,12 @@ class MainActivity : ComponentActivity() {
         /** Room for an icon above a word, and the space around them. */
         val TOOLBAR_HEIGHT = 80.dp
         val ACTION_WIDTH = 72.dp
-        val LEVEL_WIDTH = 96.dp
+        val WAVE_LENGTH = 40.dp
+        const val WAVES_PER_SECOND = 1f
+        /** The share of the way to the level heard the line takes at each frame of the screen. */
+        const val FOLLOW = 0.35f
+        /** Material 3 shows no indicator for a wait under 200 ms. */
+        const val WORKING_AFTER_MS = 200L
         /** From this level on, the line says to a screen reader that a voice is heard. */
         const val HEARD = 0.1f
     }

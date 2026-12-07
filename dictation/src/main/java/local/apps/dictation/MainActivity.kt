@@ -403,7 +403,7 @@ class MainActivity : ComponentActivity() {
                     else stringResource(R.string.settings_model_missing),
                 )
                 RecordingService.engine.also { version }?.let {
-                    Info(R.string.settings_engine, stringResource(if (it == "npu") R.string.engine_npu else R.string.engine_processor))
+                    Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
                 }
                 Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
             }

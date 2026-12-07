@@ -194,14 +194,14 @@ pub fn loadModel<'l>(
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
-/// "npu" or "processor".
+/// "npu", "gpu" or "processor".
 #[jni_mangle("local.apps.dictation.Core")]
 pub fn engine<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) -> JString<'l> {
     env.with_env(|env| {
         // SAFETY: a model handle comes from `loadModel` and stays valid until `freeModel`;
         // Kotlin uses it from one thread at a time, and never after `freeModel`.
         let model = unsafe { &*(model as *const Model) };
-        JString::from_str(env, if model.engine() == Engine::Npu { "npu" } else { "processor" })
+        JString::from_str(env, match model.engine() { Engine::Npu => "npu", Engine::Gpu => "gpu", Engine::Processor => "processor" })
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

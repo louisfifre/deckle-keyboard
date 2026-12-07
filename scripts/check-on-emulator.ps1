@@ -52,8 +52,15 @@ try {
             Shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' | Out-Null
             $dump = (Adb exec-out cat /sdcard/ui.xml) -join "`n"
             if ($dump -match '<hierarchy') {
-                $node = ([xml]$dump).SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
+                $nodes = ([xml]$dump).SelectNodes('//node')
+                $node = $nodes | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
                 if ($node) { return $node }
+                # A slow emulator says "<app> isn't responding" over the screen: wait for it.
+                $wait = $nodes | Where-Object { $_.text -eq 'Wait' } | Select-Object -First 1
+                if ($wait -and ($nodes | Where-Object { $_.text -match "isn't responding$" })) {
+                    $null = $wait.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
+                    Shell "input tap $(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)" | Out-Null
+                }
             }
             Start-Sleep 1
         }
@@ -80,7 +87,8 @@ try {
             FileSeconds = [math]::Round(($size - 44) / $bytesPerSecond, 2); HeaderSeconds = [math]::Round($data / $bytesPerSecond, 2)
         }
     }
-    function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match 'ServiceRecord' }
+    # The dump can also name another app's service (its "Last ANR service"): only this one counts.
+    function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match "ServiceRecord\{\S+ \S+ $([regex]::Escape($pkg))/\.RecordingService" }
     function Get-Notifications { ((Shell 'dumpsys notification --noredact') -split "`n" | Where-Object { $_ -match 'android\.(title|text)=' }) -join "`n" }
     # Once stopped, the service stays until the text of what was said is made, then ends: true
     # when it still runs after 30 s.
@@ -239,13 +247,18 @@ try {
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
+        # The notice symbol may show: the first load of the model is told while it lasts.
+        $controls = { param($screen) @($screen.Controls | Where-Object { $_ -ne 'Message' }) }
         $toolbar = 'Copy (disabled)', 'Settings', 'Start'
-        $idleOk = -not (Compare-Object $idle.Controls $toolbar) -and $idle.Texts.Count -eq 0
-        $recordingOk = -not (Compare-Object $recording.Controls ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
-        $stoppedOk = -not (Compare-Object $stopped.Controls $toolbar)
+        # On the empty frame, the only words are the controls' own.
+        $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Copy', 'Start'))
+        $recordingOk = -not (Compare-Object (& $controls $recording) ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
+        $stoppedOk = -not (Compare-Object (& $controls $stopped) $toolbar)
         $settingsOk = 'Clear text when a dictation starts' -in $settings -and 'Speech model' -in $settings -and 'Version' -in $settings -and
             -not ($settings -match 'Remove|engine')
-        ($idleOk -and $recordingOk -and $stoppedOk -and $settingsOk -and -not (Test-StillRunning)),
+        $running = Test-StillRunning
+        ($idleOk -and $recordingOk -and $stoppedOk -and $settingsOk -and -not $running),
+            "as expected: idle $idleOk, recording $recordingOk, stopped $stoppedOk, settings $settingsOk; service still running 30 s after: $running",
             "idle, empty frame: controls $($idle.Controls -join ', '); texts: $($idle.Texts -join ' | ')",
             "recording: controls $($recording.Controls -join ', '); voice level shown: $('Voice level' -in $recording.Labels)",
             "stopped: controls $($stopped.Controls -join ', ')",
@@ -391,6 +404,7 @@ try {
         Shell 'input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL; input keyevent 279' | Out-Null
         Start-Sleep 2
         $field = (Find-Node '.').OwnerDocument.SelectNodes('//node') | Where-Object { $_.'resource-id' -like '*open_search_view_edit_text' } | Select-Object -First 1
+        if (-not $field -or $field.text -match '^Search settings$') { Save-Screen "clipboard-empty-$(Get-Date -Format HHmmss)" }
         Shell "am force-stop com.android.settings; am force-stop com.google.android.settings.intelligence" | Out-Null
         if (-not $field -or $field.text -match '^Search settings$') { return '' }
         $field.text

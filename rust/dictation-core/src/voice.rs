@@ -16,10 +16,10 @@ use crate::resample::MODEL_RATE;
 /// Samples per window, and samples of the window before given again in front of it.
 const WINDOW: usize = 512;
 const CONTEXT: usize = 64;
-/// From this probability a window holds a voice. Silero's own default is 0.5; lower leans
-/// towards keeping, as the segmenter does: a window taken for voice by mistake costs little, a
-/// word left out is lost.
-pub const THRESHOLD: f32 = 0.3;
+/// From this probability a window holds a voice: Silero's own default, and Deckle's. A word
+/// under it is not lost for that: the segmenter keeps some sound around every voiced frame and
+/// waits before it ends an utterance.
+pub const THRESHOLD: f32 = 0.5;
 
 /// The detector, loaded.
 pub struct Voice {

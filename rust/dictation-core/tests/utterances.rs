@@ -119,6 +119,18 @@ fn the_background_follows_a_noisy_place() {
 }
 
 #[test]
+fn a_voice_detector_decides_what_is_voice_whatever_the_level() {
+    // A loud noise the detector hears no voice in, then a soft voice it hears, then the noise again.
+    let frames = [vec![(VOICE, false); seconds(10.0)], vec![(BACKGROUND, true); seconds(3.0)], vec![(VOICE, false); seconds(10.0)]].concat();
+    let mut segmenter = Segmenter::default();
+    let mut found: Vec<Span> = frames.iter().filter_map(|(level, voiced)| segmenter.push_judged(*level, *voiced)).collect();
+    found.extend(segmenter.flush());
+    let first = seconds(10.0) as u64;
+    let last = first + seconds(3.0) as u64 - 1;
+    assert_eq!(found, vec![Span { start: first - MARGIN_FRAMES, end: last + 1 + MARGIN_FRAMES, pause: false }]);
+}
+
+#[test]
 fn the_level_of_a_frame_is_measured_against_full_scale() {
     assert!((Segmenter::level_db(&[i16::MAX; 800]) - 0.0).abs() < 0.01);
     assert!((Segmenter::level_db(&[i16::MAX / 10; 800]) + 20.0).abs() < 0.01);

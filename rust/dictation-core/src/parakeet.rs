@@ -23,21 +23,31 @@ use ort::value::Tensor;
 
 use crate::resample::MODEL_RATE;
 use crate::segmenter::{FRAME_MS, MAX_SPAN_FRAMES};
+use crate::voice::{Listening, Voice};
 
 /// Where the files come from: Olicorne's ONNX export of parakeet-ultra, at the commit Deckle
 /// pins, so that both run the very same model.
-pub const MODEL_URL: &str =
+const MODEL_URL: &str =
     "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/resolve/db1fd7a2d89672e8e52383505f0149076faab6f7";
 
 /// The files the model needs, by their path in the repository and in the model folder, with
 /// their exact size: a file of another size is not the model's.
-pub const MODEL_FILES: [(&str, u64); 5] = [
+pub const MODEL_FILES: [(&str, u64); 6] = [
     ("vocab.txt", 93_939),
     ("nemo128.onnx", 139_764),
     ("fp16/encoder-model.fp16.onnx", 1_218_170_745),
     ("fp32/decoder_joint-model.onnx", 9_296),
     ("fp32/decoder_joint-model.onnx.data", 72_514_072),
+    ("silero_vad.onnx", 2_327_524),
 ];
+
+/// Silero's voice detector comes from its own repository, at the version Deckle runs.
+const VOICE_URL: &str = "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/src/silero_vad/data/silero_vad.onnx";
+
+/// Where the file at `path` in the model folder is downloaded from.
+pub fn url_of(path: &str) -> String {
+    if path == "silero_vad.onnx" { VOICE_URL.to_string() } else { format!("{MODEL_URL}/{path}") }
+}
 
 /// Whether every file of the model is in `dir` at its size.
 pub fn is_complete(dir: &Path) -> bool {
@@ -64,7 +74,7 @@ pub enum Engine {
 }
 
 /// ONNX Runtime, loaded once per process from `library`.
-fn environment(library: &Path) -> Result<&'static Environment, String> {
+pub(crate) fn environment(library: &Path) -> Result<&'static Environment, String> {
     static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
     if let Some(env) = ENVIRONMENT.get() {
         return Ok(env);
@@ -77,8 +87,9 @@ fn environment(library: &Path) -> Result<&'static Environment, String> {
     Ok(ENVIRONMENT.get_or_init(|| env))
 }
 
-/// The three graphs and the vocabulary, loaded.
+/// The three graphs, the vocabulary and the voice detector, loaded.
 pub struct Model {
+    voice: Voice,
     preprocessor: Session,
     encoder: Session,
     decoder: Session,
@@ -118,6 +129,7 @@ impl Model {
             None => (on_processor(&encoder_file)?, Engine::Processor, None),
         };
         Ok(Model {
+            voice: Voice::load(library, &dir.join("silero_vad.onnx"))?,
             preprocessor: on_processor(&dir.join("nemo128.onnx"))?,
             encoder,
             decoder: on_processor(&dir.join("fp32/decoder_joint-model.onnx"))?,
@@ -127,6 +139,12 @@ impl Model {
             speech_seconds: 0.0,
             work_seconds: 0.0,
         })
+    }
+
+    /// Takes the next 16 kHz samples of the sound `listening` follows; says whether a voice
+    /// speaks in them (see `voice`).
+    pub fn hears(&mut self, listening: &mut Listening, samples: &[f32]) -> Result<bool, String> {
+        self.voice.hears(listening, samples)
     }
 
     /// The engine the encoder runs on.

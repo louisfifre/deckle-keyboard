@@ -1,6 +1,9 @@
 //! Cuts the voice into utterances: spans of speech between two silences, each transcribed on
-//! its own while the user goes on speaking. It is not a model: it reads the level of the sound,
-//! 50 ms at a time, and decides where a span starts and ends.
+//! its own while the user goes on speaking. It is not a model: 50 ms at a time, it is told
+//! whether the frame is voice, and decides where a span starts and ends. The transcription
+//! asks the voice detector (`voice`), so that a span ends when the voice stops, in any noise.
+//! Before the model is loaded, the recording has only the level of the sound to tell whether a
+//! voice was heard at all, by the rule below.
 //!
 //! Its first duty is to lose no word, before cutting well. So it leans towards keeping: a frame
 //! is voice from a few decibels above the background, each span keeps some sound before its
@@ -94,15 +97,32 @@ impl Segmenter {
         (10.0 * (energy / (32768.0 * 32768.0)).log10()) as f32
     }
 
-    /// Takes the next frame's level; gives back the span this frame ends, if any.
+    /// Takes the next frame's level, which alone says whether the frame is voice; gives back
+    /// the span this frame ends, if any.
     pub fn push(&mut self, level_db: f32) -> Option<Span> {
-        let frame = self.next;
-        self.next += 1;
+        self.keep(level_db);
+        let voiced = level_db >= VOICE_FLOOR_DB && level_db >= self.background() + VOICE_ABOVE_BACKGROUND_DB;
+        self.advance(voiced)
+    }
+
+    /// Takes the next frame with the word of a voice detector on it: `voiced` says whether the
+    /// frame is voice, whatever its level, so that a noise never keeps a span open. The level
+    /// still places the cut of a span that reaches the longest length.
+    pub fn push_judged(&mut self, level_db: f32, voiced: bool) -> Option<Span> {
+        self.keep(level_db);
+        self.advance(voiced)
+    }
+
+    fn keep(&mut self, level_db: f32) {
         if self.levels.len() == BACKGROUND_FRAMES {
             self.levels.pop_front();
         }
         self.levels.push_back(level_db);
-        let voiced = level_db >= VOICE_FLOOR_DB && level_db >= self.background() + VOICE_ABOVE_BACKGROUND_DB;
+    }
+
+    fn advance(&mut self, voiced: bool) -> Option<Span> {
+        let frame = self.next;
+        self.next += 1;
 
         let Some(open) = &mut self.open else {
             if voiced {

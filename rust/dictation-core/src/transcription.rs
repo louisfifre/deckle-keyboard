@@ -12,8 +12,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::parakeet::Model;
-use crate::resample::to_model_rate;
+use crate::resample::{MODEL_RATE, to_model_rate};
 use crate::segmenter::{FRAME_MS, Segmenter, Span};
+use crate::voice::Listening;
 use crate::wav;
 
 /// The journal of the dictation whose sound is `sound`.
@@ -101,6 +102,8 @@ pub struct Transcriber {
     buffer: Vec<i16>,
     buffer_start: u64,
     segmenter: Segmenter,
+    /// What the voice detector remembers of the sound read so far.
+    listening: Listening,
     whole: bool,
     pause: bool,
 }
@@ -138,6 +141,7 @@ impl Transcriber {
             buffer: Vec::new(),
             buffer_start: journal_now.done_until,
             segmenter: Segmenter::default(),
+            listening: Listening::default(),
             whole: journal_now.whole,
             pause: journal_now.pause,
         })
@@ -168,9 +172,13 @@ impl Transcriber {
             let samples = wav::read_samples(&self.sound, self.read_until, (frames * self.frame_samples) as usize)
                 .map_err(|e| e.to_string())?;
             self.buffer.extend_from_slice(&samples);
-            for frame in samples.chunks_exact(self.frame_samples as usize) {
+            // The voice detector hears the same frames, at the rate it takes.
+            let heard = to_model_rate(&samples, self.rate);
+            let heard_frames = heard.chunks((MODEL_RATE * FRAME_MS / 1000) as usize);
+            for (frame, heard) in samples.chunks_exact(self.frame_samples as usize).zip(heard_frames) {
                 self.read_until += self.frame_samples;
-                if let Some(span) = self.segmenter.push(Segmenter::level_db(frame)) {
+                let voiced = model.hears(&mut self.listening, heard)?;
+                if let Some(span) = self.segmenter.push_judged(Segmenter::level_db(frame), voiced) {
                     self.transcribe(model, span, &mut step)?;
                 }
             }

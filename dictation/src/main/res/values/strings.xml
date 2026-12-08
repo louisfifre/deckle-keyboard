@@ -9,6 +9,7 @@
     <string name="voice_level">Voice level</string>
     <string name="voice_heard">Voice heard</string>
     <string name="voice_silent">Silence</string>
+    <string name="transcribing">Transcribing</string>
     <string name="notice">Message</string>
     <string name="notice_close">Close</string>
 
@@ -38,6 +39,7 @@
     <string name="settings_model_missing">Not downloaded</string>
     <string name="settings_engine">Transcribes on</string>
     <string name="engine_npu">AI chip</string>
+    <string name="engine_gpu">Graphics chip</string>
     <string name="engine_processor">Processor</string>
     <string name="settings_version">Version</string>
 

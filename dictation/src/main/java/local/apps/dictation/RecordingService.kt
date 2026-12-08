@@ -91,6 +91,14 @@ class RecordingService : Service() {
         var level = 0f
             private set
 
+        /**
+         * When the work the user waits on began (loading the model, making the text of an
+         * utterance), on the clock of [SystemClock.elapsedRealtime]; 0 when none runs.
+         */
+        @Volatile
+        var workingSince = 0L
+            private set
+
         /** "npu" or "processor" once the model has loaded in this run of the app; null before. */
         @Volatile
         var engine: String? = null
@@ -402,7 +410,12 @@ class RecordingService : Service() {
         val libraries = applicationInfo.nativeLibraryDir
         Os.setenv("ADSP_LIBRARY_PATH", "$libraries;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp", true)
         val loadStarted = SystemClock.elapsedRealtime()
-        val model = Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
+        workingSince = loadStarted
+        val model = try {
+            Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
+        } finally {
+            workingSince = 0
+        }
         try {
             val engine = Core.engine(model)
             RecordingService.engine = engine
@@ -443,7 +456,13 @@ class RecordingService : Service() {
         try {
             while (true) {
                 val ended = current != sound
-                val added = Core.step(handle, model, ended)
+                // A step is long only when it ends an utterance and makes its text.
+                workingSince = SystemClock.elapsedRealtime()
+                val added = try {
+                    Core.step(handle, model, ended)
+                } finally {
+                    workingSince = 0
+                }
                 if (added.isNotEmpty()) {
                     Log.i(TAG, "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
                     said = true

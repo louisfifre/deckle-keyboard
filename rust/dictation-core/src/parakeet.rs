@@ -57,6 +57,8 @@ const MAX_TOKENS_PER_FRAME: usize = 10;
 pub enum Engine {
     /// Qualcomm's AI chip (HTP), in FP16.
     Npu,
+    /// Qualcomm's graphics chip, tried when the AI chip refuses.
+    Gpu,
     /// The processor.
     Processor,
 }
@@ -106,9 +108,13 @@ impl Model {
                 .map_err(|e| failed(&e))
         };
         let encoder_file = dir.join("fp16/encoder-model.fp16.onnx");
-        let (encoder, engine, npu_refusal) = match npu.then(|| encoder_on_npu(env, &encoder_file, cache)) {
+        let on_chip = |engine| encoder_on_chip(env, &encoder_file, cache, engine);
+        let (encoder, engine, npu_refusal) = match npu.then(|| on_chip(Engine::Npu)) {
             Some(Ok(session)) => (session, Engine::Npu, None),
-            Some(Err(refusal)) => (on_processor(&encoder_file)?, Engine::Processor, Some(refusal)),
+            Some(Err(npu)) => match on_chip(Engine::Gpu) {
+                Ok(session) => (session, Engine::Gpu, Some(npu)),
+                Err(gpu) => (on_processor(&encoder_file)?, Engine::Processor, Some(format!("{npu}; graphics chip: {gpu}"))),
+            },
             None => (on_processor(&encoder_file)?, Engine::Processor, None),
         };
         Ok(Model {
@@ -163,7 +169,7 @@ impl Model {
 
         // The AI chip compiled the encoder for one length: the columns are padded with zeros to
         // it, and the true length tells the encoder to ignore them.
-        let width = if self.engine == Engine::Npu { FIXED_MEL_COLUMNS.max(columns) } else { columns };
+        let width = if self.engine != Engine::Processor { FIXED_MEL_COLUMNS.max(columns) } else { columns };
         let mut padded = vec![0f32; bands * width];
         for band in 0..bands {
             padded[band * width..band * width + columns].copy_from_slice(&features[band * columns..(band + 1) * columns]);
@@ -226,11 +232,12 @@ impl Model {
 /// compiled from `model` at the fixed length, and its compiled form written to `cache`. Every
 /// node must run on the chip: a graph split between the chip and the processor is refused, so
 /// that the engine named is the one that ran.
-fn encoder_on_npu(env: &Environment, model: &Path, cache: &Path) -> Result<Session, String> {
+fn encoder_on_chip(env: &Environment, model: &Path, cache: &Path, engine: Engine) -> Result<Session, String> {
+    let gpu = engine == Engine::Gpu;
     let compiled = cache.join("encoder-qnn.onnx");
     let open = |from: &Path, compile: bool| -> Result<Session, String> {
         let qnn = ep::QNN::default()
-            .with_backend_path("libQnnHtp.so")
+            .with_backend_path(if gpu { "libQnnGpu.so" } else { "libQnnHtp.so" })
             .with_htp_fp16_precision(true)
             .with_performance_mode(ep::qnn::PerformanceMode::HighPerformance)
             .build()
@@ -240,8 +247,8 @@ fn encoder_on_npu(env: &Environment, model: &Path, cache: &Path) -> Result<Sessi
             .map_err(|e| text(&e))?
             .with_execution_providers([qnn])
             .map_err(|e| text(&e))?
-            .with_disable_cpu_fallback()
-            .map_err(|e| text(&e))?
+            // The processor is not forbidden: the chips leave it one node of the 1428, a cast of
+            // the sound's length to a whole number (seen on a OnePlus 12).
             .with_dimension_override("audio_signal_dynamic_axes_1", 1)
             .map_err(|e| text(&e))?
             .with_dimension_override("audio_signal_dynamic_axes_2", FIXED_MEL_COLUMNS as i64)
@@ -259,16 +266,35 @@ fn encoder_on_npu(env: &Environment, model: &Path, cache: &Path) -> Result<Sessi
         }
         builder.commit_from_file(from).map_err(|e| text(&e))
     };
-    if compiled.exists() {
-        match open(&compiled, false) {
-            Ok(session) => return Ok(session),
-            // A compiled form that no longer loads (a new runtime, a cut write) is made again.
-            Err(_) => remove_compiled(cache),
-        }
+    // Qualcomm's compiler can end the whole app instead of refusing (seen on a OnePlus 12, after
+    // four minutes in its graph preparation). A mark is left before each try and removed after
+    // it: a mark found here means the last try never came back, and the chip is not tried again,
+    // so that the app transcribes on the processor instead of dying at every load.
+    let trying = cache.join(if gpu { "trying-the-graphics-chip" } else { TRYING_MARK });
+    if trying.exists() {
+        return Err("its compiler ended the app at the last try".into());
     }
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
-    open(model, true).inspect_err(|_| remove_compiled(cache))
+    fs::write(&trying, b"").map_err(|e| e.to_string())?;
+    let session = (|| {
+        // Only the AI chip keeps a compiled form.
+        if gpu {
+            return open(model, false);
+        }
+        if compiled.exists() {
+            match open(&compiled, false) {
+                Ok(session) => return Ok(session),
+                // A compiled form that no longer loads (a new runtime, a cut write) is made again.
+                Err(_) => remove_compiled(cache),
+            }
+        }
+        open(model, true).inspect_err(|_| remove_compiled(cache))
+    })();
+    let _ = fs::remove_file(&trying);
+    session
 }
+
+const TRYING_MARK: &str = "trying-the-chip";
 
 fn remove_compiled(cache: &Path) {
     if let Ok(entries) = fs::read_dir(cache) {

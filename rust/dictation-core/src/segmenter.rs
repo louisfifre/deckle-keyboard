@@ -18,14 +18,14 @@ pub const FRAME_MS: u32 = 50;
 const FRAMES_PER_SECOND: u64 = 1000 / FRAME_MS as u64;
 
 /// How far above the background a frame is voice.
-const VOICE_ABOVE_BACKGROUND_DB: f32 = 6.0;
+pub(crate) const VOICE_ABOVE_BACKGROUND_DB: f32 = 6.0;
 /// Under this level a frame is never voice, whatever the background: the digital silence a
 /// microphone gives when another use holds it.
-const VOICE_FLOOR_DB: f32 = -70.0;
+pub(crate) const VOICE_FLOOR_DB: f32 = -70.0;
 /// Frames the background is measured over: the last 30 s.
-const BACKGROUND_FRAMES: usize = 30 * FRAMES_PER_SECOND as usize;
+pub(crate) const BACKGROUND_FRAMES: usize = 30 * FRAMES_PER_SECOND as usize;
 /// The share of those frames the background stays above.
-const BACKGROUND_QUANTILE: f32 = 0.1;
+pub(crate) const BACKGROUND_QUANTILE: f32 = 0.1;
 
 /// Sound kept before the first voiced frame and after the last one of a span, so that a soft
 /// start or end of word below the threshold stays in it.
@@ -48,7 +48,8 @@ const QUIET_SEARCH_FRAMES: u64 = 8 * FRAMES_PER_SECOND;
 const QUIET_WIDTH_FRAMES: u64 = 4;
 
 /// A span of the sound to transcribe, in frames from the start of what the segmenter was given:
-/// `start` included, `end` excluded.
+/// `start` included, `end` excluded. `pause` says the span begins after a pause: at least 2 s
+/// without a voice since the span before. A breath that ends a long span is not one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
     pub start: u64,
@@ -60,6 +61,7 @@ struct Open {
     start: u64,
     last_voiced: u64,
     voiced: u64,
+    pause: bool,
 }
 
 /// Takes the level of each frame in order, and gives back a span each time one ends.
@@ -71,12 +73,14 @@ pub struct Segmenter {
     /// No span starts before this frame: the end of the last one.
     free_from: u64,
     open: Option<Open>,
+    /// The last voiced frame of the last span given back.
+    last_voiced: Option<u64>,
     heard: bool,
 }
 
 impl Default for Segmenter {
     fn default() -> Self {
-        Segmenter { levels: VecDeque::with_capacity(BACKGROUND_FRAMES), next: 0, free_from: 0, open: None, heard: false }
+        Segmenter { levels: VecDeque::with_capacity(BACKGROUND_FRAMES), next: 0, free_from: 0, open: None, last_voiced: None, heard: false }
     }
 }
 
@@ -103,7 +107,8 @@ impl Segmenter {
         let Some(open) = &mut self.open else {
             if voiced {
                 let start = frame.saturating_sub(MARGIN_FRAMES).max(self.free_from);
-                self.open = Some(Open { start, last_voiced: frame, voiced: 1 });
+                let pause = self.last_voiced.is_some_and(|last| frame - last > LONG_WAIT_FRAMES);
+                self.open = Some(Open { start, last_voiced: frame, voiced: 1, pause });
             }
             return None;
         };
@@ -114,7 +119,7 @@ impl Segmenter {
         }
         let speech = open.last_voiced + 1 - open.start;
         if frame - open.last_voiced >= wait_for(speech) {
-            return self.close(frame + 1, true);
+            return self.close(frame + 1);
         }
         if frame + 1 - open.start >= MAX_SPAN_FRAMES {
             return self.cut_at_quietest(frame);
@@ -128,7 +133,7 @@ impl Segmenter {
 
     /// Ends the open span with what was pushed so far, at the end of the sound.
     pub fn flush(&mut self) -> Option<Span> {
-        self.close(self.next, false)
+        self.close(self.next)
     }
 
     /// The span holding the sound read so far that no span has taken yet, and that a span may
@@ -140,11 +145,15 @@ impl Segmenter {
         }
     }
 
-    fn close(&mut self, limit: u64, pause: bool) -> Option<Span> {
+    fn close(&mut self, limit: u64) -> Option<Span> {
         let open = self.open.take()?;
         let end = (open.last_voiced + 1 + MARGIN_FRAMES).min(limit);
         self.free_from = end;
-        (open.voiced >= MIN_VOICED_FRAMES).then_some(Span { start: open.start, end, pause })
+        if open.voiced < MIN_VOICED_FRAMES {
+            return None;
+        }
+        self.last_voiced = Some(open.last_voiced);
+        Some(Span { start: open.start, end, pause: open.pause })
     }
 
     /// The span reached the longest length: it ends in the middle of its quietest 200 ms, and
@@ -166,11 +175,11 @@ impl Segmenter {
             first += 1;
         }
         let cut = best.1 + QUIET_WIDTH_FRAMES / 2;
-        let span = Span { start: open.start, end: cut, pause: false };
+        let span = Span { start: open.start, end: cut, pause: open.pause };
         let voiced = open.voiced;
         let last_voiced = open.last_voiced.max(cut);
         self.free_from = cut;
-        self.open = Some(Open { start: cut, last_voiced, voiced });
+        self.open = Some(Open { start: cut, last_voiced, voiced, pause: false });
         Some(span)
     }
 

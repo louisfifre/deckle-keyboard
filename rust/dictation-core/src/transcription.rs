@@ -2,8 +2,8 @@
 //! utterance, and kept beside it so that nothing is lost when the app dies.
 //!
 //! Beside `dictation-<moment>.wav` lies `dictation-<moment>.txt`, the dictation's journal: one
-//! line per utterance, `<end>\t<text>`, or `<end>\tpause\t<text>` when the utterance ended on a
-//! pause, where `<end>` is the sample of the sound where the utterance ends. A line is written
+//! line per utterance, `<end>\t<text>`, or `<end>\tpause\t<text>` when the utterance began after
+//! a pause, where `<end>` is the sample of the sound where the utterance ends. A line is written
 //! whole and synced before the next utterance starts, so the journal always says how far the
 //! text goes; after a crash, transcription starts again from there. A last line holding only the sound's last sample, with no tab, says the text is whole.
 
@@ -26,6 +26,7 @@ pub fn journal_of(sound: &Path) -> PathBuf {
 pub struct Journal {
     /// The text so far, utterances joined by a space, or by a paragraph break after a pause.
     pub text: String,
+    /// A pause was met since the last text: the next text starts a paragraph.
     pub pause: bool,
     /// The sample of the sound up to which the text is made.
     pub done_until: u64,
@@ -62,12 +63,13 @@ impl Journal {
                 Some(("pause", text)) => (true, text),
                 _ => (false, text),
             };
+            journal.pause |= pause;
             if !text.is_empty() {
                 if !journal.text.is_empty() {
                     journal.text.push_str(if journal.pause { "\n\n" } else { " " });
                 }
                 journal.text.push_str(text);
-                journal.pause = pause;
+                journal.pause = false;
             }
         }
         Ok(journal)
@@ -197,12 +199,13 @@ impl Transcriber {
         let text: String = text.chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect();
         let text = text.trim();
         self.write_line(end, span.pause, text)?;
+        self.pause |= span.pause;
         if !text.is_empty() {
             if !step.text.is_empty() {
                 step.text.push_str(if self.pause { "\n\n" } else { " " });
             }
             step.text.push_str(text);
-            self.pause = span.pause;
+            self.pause = false;
         }
         Ok(())
     }

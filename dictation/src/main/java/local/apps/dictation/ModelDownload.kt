@@ -12,12 +12,12 @@ import java.io.File
  */
 object ModelDownload {
 
-    private class Part(val path: String, val size: Long)
+    private class Part(val path: String, val size: Long, val url: String)
 
     private fun parts(): List<Part> =
         Core.modelFiles().lines().filter { it.isNotBlank() }.map { line ->
-            val (path, size) = line.split(' ')
-            Part(path, size.toLong())
+            val (path, size, url) = line.split(' ')
+            Part(path, size.toLong(), url)
         }
 
     /** The size of the whole model, in bytes. */
@@ -34,7 +34,7 @@ object ModelDownload {
             file.delete()
             file.parentFile?.mkdirs()
             manager.enqueue(
-                DownloadManager.Request(Uri.parse("${Core.modelUrl()}/${part.path}"))
+                DownloadManager.Request(Uri.parse(part.url))
                     .setDestinationInExternalFilesDir(context, null, "model/${part.path}")
                     .setTitle(context.getString(R.string.model_download_title))
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
@@ -82,7 +82,7 @@ object ModelDownload {
         if (received.isEmpty()) return null
         val dir = RecordingService.model(context)
         val bytes = parts().sumOf { part ->
-            received["${Core.modelUrl()}/${part.path}"] ?: if (File(dir, part.path).length() == part.size) part.size else 0L
+            received[part.url] ?: if (File(dir, part.path).length() == part.size) part.size else 0L
         }
         return Progress(bytes, if (running) null else waiting)
     }

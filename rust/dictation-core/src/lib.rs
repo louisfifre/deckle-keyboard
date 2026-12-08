@@ -7,7 +7,7 @@
 //! or later, on a file whose end was never seen.
 //!
 //! Beside each sound, the core makes its text (`transcription`), utterance by utterance
-//! (`segmenter`), with the speech model (`parakeet`) at the rate it takes (`resample`), and
+//! (`segmenter`, on the word of the voice detector, `voice`), with the speech model (`parakeet`) at the rate it takes (`resample`), and
 //! says which dictations still need their text and what to show (`dictations`).
 
 pub mod dictations;
@@ -16,6 +16,7 @@ pub mod parakeet;
 pub mod resample;
 pub mod segmenter;
 pub mod transcription;
+pub mod voice;
 
 use crate::level::VoiceLevel;
 use crate::segmenter::{Segmenter, FRAME_MS};

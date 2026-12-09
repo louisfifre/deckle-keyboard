@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -199,7 +198,7 @@ class MainActivity : ComponentActivity() {
 
                 // In the gap between the frame and the toolbar, only while a dictation records or its text is made.
                 if (recording || RecordingService.transcribing.also { version }) {
-                    Feedback(recording, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = 16.dp))
+                    Feedback(recording, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = LEVEL_INSET))
                 }
             }
         }
@@ -226,27 +225,28 @@ class MainActivity : ComponentActivity() {
         onDictate: () -> Unit,
     ) {
         FlexibleBottomAppBar(
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             expandedHeight = TOOLBAR_HEIGHT,
         ) {
-            Action(R.drawable.settings, R.string.settings, onClick = onSettings)
+            // Each control takes an equal share of the width, so three or four stand evenly.
+            val share = Modifier.weight(1f)
+            Action(R.drawable.settings, R.string.settings, share, onClick = onSettings)
             // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-            Action(R.drawable.copy, R.string.copy, enabled = canCopy, onClick = onCopy)
-            if (canClear) Action(R.drawable.clear, R.string.clear, onClick = onClear)
-            Action(if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start, filled = true, onClick = onDictate)
+            Action(R.drawable.copy, R.string.copy, share, enabled = canCopy, onClick = onCopy)
+            if (canClear) Action(R.drawable.clear, R.string.clear, share, onClick = onClear)
+            Action(if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start, share, filled = true, onClick = onDictate)
         }
     }
 
     /** One control of the toolbar: its icon above its word, both inside the button's own shape. */
     @Composable
-    private fun Action(icon: Int, word: Int, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+    private fun Action(icon: Int, word: Int, modifier: Modifier, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
         val content: @Composable RowScope.() -> Unit = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(painterResource(icon), contentDescription = null)
                 Text(stringResource(word), style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
-        val modifier = Modifier.widthIn(min = ACTION_WIDTH)
         val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         val shape = MaterialTheme.shapes.large
         if (filled) Button(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
@@ -450,11 +450,12 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         /** The gap between the frame and the toolbar, where the voice level shows. */
-        val LEVEL_ROOM = 48.dp
-        val LEVEL_CLEAR = 8.dp
+        val LEVEL_ROOM = 64.dp
+        val LEVEL_CLEAR = 12.dp
+        /** The line stops well inside the frame's sides. */
+        val LEVEL_INSET = 56.dp
         /** Room for an icon above a word, and the space around them. */
         val TOOLBAR_HEIGHT = 80.dp
-        val ACTION_WIDTH = 72.dp
         val WAVE_LENGTH = 40.dp
         const val WAVES_PER_SECOND = 1f
         /** The share of the way to the level heard the line takes at each frame of the screen. */

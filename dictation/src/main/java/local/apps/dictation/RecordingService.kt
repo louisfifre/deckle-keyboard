@@ -448,6 +448,17 @@ class RecordingService : Service() {
         return true
     }
 
+    /** Copies a dictation's sound and journal to "kept" in the app's folder of the shared storage. */
+    private fun keep(sound: File) {
+        val kept = File(getExternalFilesDir(null), "kept")
+        try {
+            kept.mkdirs()
+            for (file in listOf(sound, File(sound.path.removeSuffix(".wav") + ".txt"))) file.copyTo(File(kept, file.name), overwrite = true)
+        } catch (e: IOException) {
+            Log.e(TAG, "sound not kept: ${sound.name}", e)
+        }
+    }
+
     /** Makes the text of one dictation, step by step, until it is whole or the app stops. */
     private fun transcribeOne(sound: File, model: Long) {
         val handle = Core.openTranscriber(sound.path)
@@ -475,6 +486,7 @@ class RecordingService : Service() {
                 }
                 if (Core.isWhole(handle)) {
                     Log.i(TAG, "text whole: ${sound.name}")
+                    if (Settings.keepSound.on(this)) keep(sound)
                     if (said && Settings.copyOnStop.on(this)) copy()
                     main.post { onChange?.invoke() }
                     return

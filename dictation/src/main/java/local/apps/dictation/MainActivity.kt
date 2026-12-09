@@ -378,7 +378,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The settings, in a modal bottom sheet over the screen: two switches, then what the app knows
+     * The settings, in a modal bottom sheet over the screen: its switches, then what the app knows
      * of itself, to read, not to act on.
      */
     @OptIn(ExperimentalMaterial3Api::class)
@@ -387,7 +387,7 @@ class MainActivity : ComponentActivity() {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-                for ((label, setting) in listOf(R.string.settings_copy to Settings.copyOnStop, R.string.settings_clear to Settings.clearOnStart)) {
+                for ((label, setting) in listOf(R.string.settings_copy to Settings.copyOnStop, R.string.settings_clear to Settings.clearOnStart, R.string.settings_keep to Settings.keepSound)) {
                     val on = setting.on(this@MainActivity).also { version }
                     ListItem(
                         headlineContent = { Text(stringResource(label)) },

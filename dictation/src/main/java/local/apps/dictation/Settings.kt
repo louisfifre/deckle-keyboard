@@ -19,5 +19,12 @@ object Settings {
     /** The frame empties when a dictation starts; off, the texts pile up until cleared. */
     val clearOnStart = Switch("clear_on_start", true)
 
+    /**
+     * Each dictation's sound and journal are copied to the app's folder of the shared storage once
+     * its text is whole, and stay there: the sound the tests of the cutting and of the speech model
+     * are run on. Off by default: the app keeps no sound once its text is given back.
+     */
+    val keepSound = Switch("keep_sound", false)
+
     private fun store(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 }

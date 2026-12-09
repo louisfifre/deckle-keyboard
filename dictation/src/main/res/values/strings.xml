@@ -34,6 +34,7 @@
 
     <string name="settings_copy">Copy text when a dictation stops</string>
     <string name="settings_clear">Clear text when a dictation starts</string>
+    <string name="settings_keep">Keep the sound of every dictation</string>
     <string name="settings_model">Speech model</string>
     <string name="settings_model_ready">Ready, %1$s GB</string>
     <string name="settings_model_missing">Not downloaded</string>

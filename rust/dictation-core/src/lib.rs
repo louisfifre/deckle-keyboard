@@ -10,6 +10,7 @@
 //! (`segmenter`, on the word of the voice detector, `voice`), with the speech model (`parakeet`) at the rate it takes (`resample`), and
 //! says which dictations still need their text and what to show (`dictations`).
 
+pub mod chip_graph;
 pub mod dictations;
 pub mod level;
 pub mod parakeet;

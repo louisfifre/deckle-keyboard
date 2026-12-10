@@ -132,12 +132,13 @@ impl Model {
         let chip_encoder = cache.join(CHIP_ENCODER);
         let mut on_chip = |engine| -> Result<Session, String> {
             let reference = reference(env, &encoder_file, threads, &mut preprocessor, cache)?;
-            let mut session = encoder_on_chip(env, &encoder_file, &chip_encoder, cache, engine)?;
-            let agreement = agreement(&reference, &encode(&mut preprocessor, &mut session, &known_sound(), Some(CHIP_MEL_COLUMNS))?);
-            if agreement < CHIP_AGREEMENT {
-                return Err(format!("its output differs from the processor's (cosine {agreement:.2})"));
-            }
-            Ok(session)
+            encoder_on_chip(env, &encoder_file, &chip_encoder, cache, engine, |session| {
+                let agreement = agreement(&reference, &encode(&mut preprocessor, session, &known_sound(), Some(CHIP_MEL_COLUMNS))?);
+                if agreement < CHIP_AGREEMENT {
+                    return Err(format!("its output differs from the processor's (cosine {agreement:.2})"));
+                }
+                Ok(())
+            })
         };
         let chosen = match npu.then(|| on_chip(Engine::Npu)) {
             Some(Ok(session)) => Ok((session, Engine::Npu, None)),
@@ -150,6 +151,7 @@ impl Model {
         };
         // The rewritten encoder weighs as much as the model: it is not kept once a chip has it.
         let _ = fs::remove_file(&chip_encoder);
+        let _ = fs::remove_file(chip_encoder.with_extension("part"));
         let (encoder, engine, npu_refusal) = chosen?;
         Ok(Model {
             voice: Voice::load(library, &dir.join("silero_vad.onnx"))?,
@@ -368,15 +370,23 @@ fn chip_encoder(model: &Path, to: &Path) -> Result<(), String> {
         return Ok(());
     }
     let part = to.with_extension("part");
-    chip_graph::scale_layer_norms(model, &part)
-        .and_then(|_| fs::rename(&part, to))
-        .map_err(|e| format!("encoder not rewritten for the chip: {e}"))
+    chip_graph::scale_layer_norms(model, &part).and_then(|_| fs::rename(&part, to)).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("encoder not rewritten for the chip: {e}")
+    })
 }
 
 /// The encoder on a chip: on the AI chip from its compiled form in `cache` when there is one,
 /// otherwise compiled from `model` rewritten for the chips at `chip_model`, at the chip's length,
-/// and its compiled form written to `cache`.
-fn encoder_on_chip(env: &Environment, model: &Path, chip_model: &Path, cache: &Path, engine: Engine) -> Result<Session, String> {
+/// and its compiled form written to `cache`. The session is given only once `check` passes on it.
+fn encoder_on_chip(
+    env: &Environment,
+    model: &Path,
+    chip_model: &Path,
+    cache: &Path,
+    engine: Engine,
+    check: impl FnOnce(&mut Session) -> Result<(), String>,
+) -> Result<Session, String> {
     let gpu = engine == Engine::Gpu;
     // Named for the rewritten encoder: a form compiled from the encoder as it was is not loaded.
     let compiled = cache.join("encoder-qnn-scaled.onnx");
@@ -412,12 +422,13 @@ fn encoder_on_chip(env: &Environment, model: &Path, chip_model: &Path, cache: &P
         builder.commit_from_file(from).map_err(|e| text(&e))
     };
     // Qualcomm's compiler can end the whole app instead of refusing (seen on a OnePlus 12, after
-    // four minutes in its graph preparation). A mark is left before each try and removed after
-    // it: a mark found here means the last try never came back, and the chip is not tried again,
-    // so that the app transcribes on the processor instead of dying at every load.
+    // four minutes in its graph preparation). A mark is left before each try and removed once the
+    // chip has passed its check: a mark found here means the last try never came back, or the
+    // chip failed its check, and the chip is not tried again, so that the app transcribes on the
+    // processor instead of dying, or computing wrong, at every load.
     let trying = cache.join(if gpu { "trying-the-graphics-chip" } else { TRYING_MARK });
-    if trying.exists() {
-        return Err("its compiler ended the app at the last try".into());
+    if let Ok(why) = fs::read_to_string(&trying) {
+        return Err(if why.is_empty() { "its compiler or its first run ended the app at the last try".into() } else { why });
     }
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     fs::write(&trying, b"").map_err(|e| e.to_string())?;
@@ -439,8 +450,24 @@ fn encoder_on_chip(env: &Environment, model: &Path, chip_model: &Path, cache: &P
         chip_encoder(model, chip_model)?;
         open(chip_model, true).inspect_err(|_| remove_compiled(cache))
     })();
-    let _ = fs::remove_file(&trying);
-    session
+    let Ok(mut session) = session else {
+        // A compile or a load that fails is tried again at the next load.
+        let _ = fs::remove_file(&trying);
+        return session;
+    };
+    match check(&mut session) {
+        Ok(()) => {
+            let _ = fs::remove_file(&trying);
+            Ok(session)
+        }
+        Err(why) => {
+            // A chip that computes wrong does so at every load: its reason stays in the mark, and
+            // its compiled form goes.
+            let _ = fs::write(&trying, &why);
+            remove_compiled(cache);
+            Err(why)
+        }
+    }
 }
 
 const TRYING_MARK: &str = "trying-the-chip";

@@ -412,10 +412,9 @@ class RecordingService : Service() {
         val loadStarted = SystemClock.elapsedRealtime()
         workingSince = loadStarted
         val model = try {
-            // The AI chip is not asked for: on a OnePlus 12 it loads the encoder, then every
-            // utterance comes out without text (seen on 9 December 2026, the same sound gives its
-            // text on the processor). It comes back once its output is checked against the processor's.
-            Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, false, File(noBackupFilesDir, "npu").path, THREADS)
+            // The AI chip is asked for: the core uses it only when its output agrees with the
+            // processor's on a known sound, and falls back on the processor otherwise.
+            Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
         } finally {
             workingSince = 0
         }

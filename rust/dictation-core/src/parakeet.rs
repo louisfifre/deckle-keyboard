@@ -1,15 +1,3 @@
-//! The speech model: Parakeet TDT 0.6B v3 in its "Ultra" training, the one Deckle runs, in the
-//! same ONNX files, run by ONNX Runtime. Three graphs follow each other:
-//!
-//! 1. `nemo128.onnx` turns 16 kHz sound into 128 mel bands, one column per 10 ms;
-//! 2. the encoder turns those into one 1024-wide frame per 80 ms;
-//! 3. the decoder-joint, called once per step, says which token comes next and how many
-//!    encoder frames to jump (a token-and-duration transducer, TDT).
-//!
-//! The encoder is the heavy one. It runs on the phone's AI chip when one answers (Qualcomm's
-//! HTP, through ONNX Runtime's QNN provider, in FP16), and on the processor otherwise. The
-//! choice is made once, in [`Model::load`], and nowhere else.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -25,13 +13,9 @@ use crate::resample::MODEL_RATE;
 use crate::segmenter::{FRAME_MS, MAX_SPAN_FRAMES};
 use crate::voice::{Listening, Voice};
 
-/// Where the files come from: Olicorne's ONNX export of parakeet-ultra, at the commit Deckle
-/// pins, so that both run the very same model.
 const MODEL_URL: &str =
     "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/resolve/db1fd7a2d89672e8e52383505f0149076faab6f7";
 
-/// The files the model needs, by their path in the repository and in the model folder, with
-/// their exact size: a file of another size is not the model's.
 pub const MODEL_FILES: [(&str, u64); 6] = [
     ("vocab.txt", 93_939),
     ("nemo128.onnx", 139_764),
@@ -41,39 +25,27 @@ pub const MODEL_FILES: [(&str, u64); 6] = [
     ("silero_vad.onnx", 2_327_524),
 ];
 
-/// Silero's voice detector comes from its own repository, at the version Deckle runs.
 const VOICE_URL: &str = "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/src/silero_vad/data/silero_vad.onnx";
 
-/// Where the file at `path` in the model folder is downloaded from.
 pub fn url_of(path: &str) -> String {
     if path == "silero_vad.onnx" { VOICE_URL.to_string() } else { format!("{MODEL_URL}/{path}") }
 }
 
-/// Whether every file of the model is in `dir` at its size.
 pub fn is_complete(dir: &Path) -> bool {
     MODEL_FILES.iter().all(|(path, size)| fs::metadata(dir.join(path)).is_ok_and(|m| m.len() == *size))
 }
 
-/// Mel columns per second, and encoder frames per mel column.
 const MEL_PER_SECOND: usize = 100;
-/// On the AI chip the encoder only takes one input length: the longest span, in mel columns.
 const FIXED_MEL_COLUMNS: usize = (MAX_SPAN_FRAMES as usize * FRAME_MS as usize) / 1000 * MEL_PER_SECOND + 8;
-/// The most tokens the decoder emits on one encoder frame before it moves on, as onnx-asr does:
-/// without it, a step that never jumps would loop forever.
 const MAX_TOKENS_PER_FRAME: usize = 10;
 
-/// Which engine runs the encoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
-    /// Qualcomm's AI chip (HTP), in FP16.
     Npu,
-    /// Qualcomm's graphics chip, tried when the AI chip refuses.
     Gpu,
-    /// The processor.
     Processor,
 }
 
-/// ONNX Runtime, loaded once per process from `library`.
 pub(crate) fn environment(library: &Path) -> Result<&'static Environment, String> {
     static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
     if let Some(env) = ENVIRONMENT.get() {
@@ -87,7 +59,6 @@ pub(crate) fn environment(library: &Path) -> Result<&'static Environment, String
     Ok(ENVIRONMENT.get_or_init(|| env))
 }
 
-/// The three graphs, the vocabulary and the voice detector, loaded.
 pub struct Model {
     voice: Voice,
     preprocessor: Session,
@@ -96,15 +67,11 @@ pub struct Model {
     vocabulary: Vocabulary,
     engine: Engine,
     npu_refusal: Option<String>,
-    /// Seconds of speech per second of work, over everything transcribed so far.
     speech_seconds: f64,
     work_seconds: f64,
 }
 
 impl Model {
-    /// Loads the model in `dir` with ONNX Runtime's `library`. With `npu`, the encoder is first
-    /// put on the AI chip, whose compiled form is kept in `cache` so that the next load is
-    /// quick; when the chip refuses, the encoder runs on the processor and the refusal is kept.
     pub fn load(library: &Path, dir: &Path, npu: bool, cache: &Path, threads: usize) -> Result<Model, String> {
         let env = environment(library)?;
         let on_processor = |path: &Path| -> Result<Session, String> {
@@ -141,28 +108,22 @@ impl Model {
         })
     }
 
-    /// Takes the next 16 kHz samples of the sound `listening` follows; says whether a voice
-    /// speaks in them (see `voice`).
     pub fn hears(&mut self, listening: &mut Listening, samples: &[f32]) -> Result<bool, String> {
         self.voice.hears(listening, samples)
     }
 
-    /// The engine the encoder runs on.
     pub fn engine(&self) -> Engine {
         self.engine
     }
 
-    /// Why the AI chip was not used, when it was asked for and refused.
     pub fn npu_refusal(&self) -> Option<&str> {
         self.npu_refusal.as_deref()
     }
 
-    /// How many seconds of speech one second of work transcribes, so far; 0 before the first.
     pub fn speed(&self) -> f64 {
         if self.work_seconds > 0.0 { self.speech_seconds / self.work_seconds } else { 0.0 }
     }
 
-    /// The text of 16 kHz sound of at most the longest span.
     pub fn transcribe(&mut self, samples: &[f32]) -> Result<String, String> {
         if samples.is_empty() {
             return Ok(String::new());
@@ -175,7 +136,6 @@ impl Model {
         Ok(self.vocabulary.text(&tokens))
     }
 
-    /// The encoder frames of the sound, each 1024 values.
     fn encode(&mut self, samples: &[f32]) -> ort::Result<Vec<Vec<f32>>> {
         let mel = self.preprocessor.run(ort::inputs![
             "waveforms" => Tensor::from_array(([1usize, samples.len()], samples.to_vec()))?,
@@ -185,8 +145,6 @@ impl Model {
         let (bands, columns) = (shape[1] as usize, shape[2] as usize);
         let valid = mel["features_lens"].try_extract_tensor::<i64>()?.1[0];
 
-        // The AI chip compiled the encoder for one length: the columns are padded with zeros to
-        // it, and the true length tells the encoder to ignore them.
         let width = if self.engine != Engine::Processor { FIXED_MEL_COLUMNS.max(columns) } else { columns };
         let mut padded = vec![0f32; bands * width];
         for band in 0..bands {
@@ -201,11 +159,9 @@ impl Model {
         let (shape, outputs) = encoded["outputs"].try_extract_tensor::<f32>()?;
         let (size, steps) = (shape[1] as usize, shape[2] as usize);
         let usable = (encoded["encoded_lengths"].try_extract_tensor::<i64>()?.1[0] as usize).min(steps);
-        // [1, size, steps]: one time step is a strided column, copied into its own frame.
         Ok((0..usable).map(|t| (0..size).map(|d| outputs[d * steps + t]).collect()).collect())
     }
 
-    /// Greedy decoding of the token-and-duration transducer over the encoder frames.
     fn decode(&mut self, frames: &[Vec<f32>]) -> ort::Result<Vec<usize>> {
         let blank = self.vocabulary.blank;
         let mut state = (vec![0f32; 2 * 640], vec![0f32; 2 * 640]);
@@ -221,11 +177,9 @@ impl Model {
                 "input_states_2" => Tensor::from_array(([2usize, 1, 640], state.1.clone()))?,
             ])?;
             let logits = out["outputs"].try_extract_tensor::<f32>()?.1;
-            // The token scores come first, one per entry of the vocabulary, then the durations.
             let token = arg_max(&logits[..self.vocabulary.len()]);
             let jump = arg_max(&logits[self.vocabulary.len()..]);
             if token != blank {
-                // The prediction network moves on only when a token is emitted.
                 state = (
                     out["output_states_1"].try_extract_tensor::<f32>()?.1.to_vec(),
                     out["output_states_2"].try_extract_tensor::<f32>()?.1.to_vec(),
@@ -246,10 +200,6 @@ impl Model {
     }
 }
 
-/// The encoder on the AI chip: from its compiled form in `cache` when there is one, otherwise
-/// compiled from `model` at the fixed length, and its compiled form written to `cache`. Every
-/// node must run on the chip: a graph split between the chip and the processor is refused, so
-/// that the engine named is the one that ran.
 fn encoder_on_chip(env: &Environment, model: &Path, cache: &Path, engine: Engine) -> Result<Session, String> {
     let gpu = engine == Engine::Gpu;
     let compiled = cache.join("encoder-qnn.onnx");
@@ -265,8 +215,6 @@ fn encoder_on_chip(env: &Environment, model: &Path, cache: &Path, engine: Engine
             .map_err(|e| text(&e))?
             .with_execution_providers([qnn])
             .map_err(|e| text(&e))?
-            // The processor is not forbidden: the chips leave it one node of the 1428, a cast of
-            // the sound's length to a whole number (seen on a OnePlus 12).
             .with_dimension_override("audio_signal_dynamic_axes_1", 1)
             .map_err(|e| text(&e))?
             .with_dimension_override("audio_signal_dynamic_axes_2", FIXED_MEL_COLUMNS as i64)
@@ -284,10 +232,7 @@ fn encoder_on_chip(env: &Environment, model: &Path, cache: &Path, engine: Engine
         }
         builder.commit_from_file(from).map_err(|e| text(&e))
     };
-    // Qualcomm's compiler can end the whole app instead of refusing (seen on a OnePlus 12, after
-    // four minutes in its graph preparation). A mark is left before each try and removed after
-    // it: a mark found here means the last try never came back, and the chip is not tried again,
-    // so that the app transcribes on the processor instead of dying at every load.
+    // Qualcomm's compiler can end the whole app instead of refusing: a mark is left before each try and removed after, and a mark found means the chip is not tried again.
     let trying = cache.join(if gpu { "trying-the-graphics-chip" } else { TRYING_MARK });
     if trying.exists() {
         return Err("its compiler ended the app at the last try".into());
@@ -295,14 +240,12 @@ fn encoder_on_chip(env: &Environment, model: &Path, cache: &Path, engine: Engine
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     fs::write(&trying, b"").map_err(|e| e.to_string())?;
     let session = (|| {
-        // Only the AI chip keeps a compiled form.
         if gpu {
             return open(model, false);
         }
         if compiled.exists() {
             match open(&compiled, false) {
                 Ok(session) => return Ok(session),
-                // A compiled form that no longer loads (a new runtime, a cut write) is made again.
                 Err(_) => remove_compiled(cache),
             }
         }
@@ -334,9 +277,7 @@ fn arg_max(values: &[f32]) -> usize {
     best
 }
 
-/// The model's tokens: a SentencePiece table, one "piece id" pair per line. A piece that starts
-/// with "▁" opens a word; "<blk>" is the transducer's "nothing"; the other pieces between angle
-/// brackets are control tokens that carry no speech.
+/// The model's tokens: a SentencePiece table, one "piece id" pair per line; "▁" opens a word, "<blk>" is the transducer's nothing, other <...> pieces are control tokens.
 pub struct Vocabulary {
     pieces: Vec<String>,
     blank: usize,
@@ -366,8 +307,6 @@ impl Vocabulary {
         self.pieces.len()
     }
 
-    /// The text of the tokens: word starts become spaces, control tokens vanish, and runs of
-    /// spaces become one.
     pub fn text(&self, tokens: &[usize]) -> String {
         let joined: String = tokens
             .iter()

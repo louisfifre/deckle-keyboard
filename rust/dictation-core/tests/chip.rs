@@ -1,7 +1,3 @@
-//! The chips at the model's load, on a machine without them: this test runs only when the
-//! machine names ONNX Runtime's library in `DICTATION_ORT` and the model's folder in
-//! `DICTATION_MODEL` (see `speech.rs`), and is skipped otherwise.
-
 use std::fs;
 use std::path::PathBuf;
 
@@ -32,7 +28,6 @@ impl Drop for Setup {
 
 #[test]
 fn a_chip_that_refuses_leaves_the_encoder_on_the_processor_and_no_rewritten_encoder_behind() {
-    // This machine has no Qualcomm chip: both chips refuse.
     let Some(s) = setup("refused") else { return };
     let cache = s.dir.join("cache");
     let model = Model::load(&s.ort, &s.model, true, &cache, 4).unwrap();

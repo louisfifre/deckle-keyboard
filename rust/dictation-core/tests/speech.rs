@@ -79,8 +79,6 @@ fn a_long_dictation_comes_out_whole() {
     assert!(edits * 100 <= count * 8, "more than 8 % of the words are wrong");
 }
 
-/// Runs only on a phone whose model folder holds the encoder compiled ahead for its AI chip
-/// (`parakeet::COMPILED_AHEAD`), which `DICTATION_CHIP` says by being set.
 #[test]
 fn a_dictation_comes_out_on_the_ai_chip_as_on_the_processor() {
     if std::env::var("DICTATION_CHIP").is_err() {

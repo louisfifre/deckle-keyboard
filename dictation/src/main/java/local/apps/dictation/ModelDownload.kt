@@ -5,11 +5,6 @@ import android.content.Context
 import android.net.Uri
 import java.io.File
 
-/**
- * Fetches the speech model's files with Android's download manager: it goes on with the app
- * closed, resumes after a cut, and shows itself in the notifications. The files land in the
- * app's own folder of the shared storage, where the core reads them.
- */
 object ModelDownload {
 
     private class Part(val path: String, val size: Long, val url: String)
@@ -20,14 +15,11 @@ object ModelDownload {
             Part(path, size.toLong(), url)
         }
 
-    /** The size of the whole model, in bytes. */
     fun total(): Long = parts().sumOf { it.size }
 
-    /** Asks for every file that is missing or not at its size. */
     fun start(context: Context) {
         val manager = context.getSystemService(DownloadManager::class.java)
         val dir = RecordingService.model(context)
-        // The small files first: queued behind the 1.2 GB encoder, they waited on the emulator.
         for (part in parts().sortedBy { it.size }) {
             val file = File(dir, part.path)
             if (file.length() == part.size) continue
@@ -42,12 +34,7 @@ object ModelDownload {
         }
     }
 
-    /**
-     * The bytes of the model on the phone while a download runs; null when none runs. The
-     * download manager gives a file its whole size as soon as it starts, so a file counts only
-     * once its download is done. A failed download is removed with its file, so that the button
-     * offers it again.
-     */
+    /** The download manager gives a file its whole size as soon as it starts, so a file counts only once its download is done. */
     fun progress(context: Context): Progress? {
         val manager = context.getSystemService(DownloadManager::class.java)
         val received = HashMap<String, Long>()
@@ -89,7 +76,6 @@ object ModelDownload {
 
     class Progress(val bytes: Long, val waiting: Int?)
 
-    /** Whether the model is whole on the phone and no download is still writing it. */
     fun ready(context: Context): Boolean =
         Core.modelComplete(RecordingService.model(context).path) && progress(context) == null
 }

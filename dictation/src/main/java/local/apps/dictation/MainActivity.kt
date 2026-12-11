@@ -88,16 +88,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/**
- * One screen, made for several dictations in a row: the frame of the text, and at the bottom a
- * docked toolbar with Settings, Copy and the button that starts and stops a dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
- * a voice. Nothing else is written on the screen: when the app has something to tell, a symbol
- * shows in the frame's corner, and a touch says it in words. While the speech model is missing,
- * one button fetches it, and the download shows its progress.
- */
 class MainActivity : ComponentActivity() {
 
-    // Bumped on each resume and each recording start or stop: the screen reloads when it changes.
     private var version by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,13 +112,11 @@ class MainActivity : ComponentActivity() {
             refused = it[Manifest.permission.RECORD_AUDIO] != true
             if (!refused) startForegroundService(service)
         }
-        // Reading version makes the screen reload when it changes.
         val recording = RecordingService.current.also { version } != null
         val micTaken = RecordingService.micTaken.also { version }
         val noVoice = RecordingService.noVoice.also { version }
         val dir = RecordingService.dictations(this).path
         val text = Core.text(dir).also { version }
-        // What the app has to tell, the most pressing first; null most of the time.
         val notice = if (refused) getString(R.string.mic_refused) else if (micTaken) getString(R.string.mic_taken)
             else if (noVoice) getString(R.string.no_voice) else RecordingService.notice.also { version }
         var noticeOpen by remember { mutableStateOf(false) }
@@ -162,22 +152,17 @@ class MainActivity : ComponentActivity() {
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                // The frame takes the whole screen above the toolbar. Its text scrolls inside it: it is
-                // a plain surface, not a card, because a card must not scroll inside on a phone.
                 Surface(
                     Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 ) {
                     Column {
-                        // A symbol only while there is something to tell. A touch opens a dialog, not a
-                        // tooltip: Material 3 keeps tooltips for what can be missed.
                         if (notice != null) {
                             IconButton(onClick = { noticeOpen = true }, Modifier.padding(start = 4.dp, top = 4.dp)) {
                                 Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
                             }
                         }
-                        // The newest words stay in view: each time the text grows, the frame follows its end.
                         val scroll = rememberScrollState()
                         LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
                         Text(
@@ -196,7 +181,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // In the gap between the frame and the toolbar, only while a dictation records or its text is made.
                 if (recording || RecordingService.transcribing.also { version }) {
                     Feedback(recording, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = LEVEL_INSET))
                 }
@@ -205,14 +189,6 @@ class MainActivity : ComponentActivity() {
         if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false })
     }
 
-    /**
-     * The docked toolbar across the bottom of the screen: each control shows its icon above one
-     * word, since an icon alone was misread. Material 3 pairs a floating toolbar with a FAB, never
-     * with an extended FAB, and four labelled buttons side by side do not fit a phone's width;
-     * the docked toolbar spaces its items evenly instead. The dictation button is the one filled
-     * button, and its word says the action it takes now. Clear joins only when the frame no
-     * longer clears itself.
-     */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun Toolbar(
@@ -228,7 +204,6 @@ class MainActivity : ComponentActivity() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             expandedHeight = TOOLBAR_HEIGHT,
         ) {
-            // Each control takes an equal share of the width, so three or four stand evenly.
             val share = Modifier.weight(1f)
             Action(R.drawable.settings, R.string.settings, share, onClick = onSettings)
             // Android 13 and later confirm a copy themselves: the app adds no message of its own.
@@ -238,7 +213,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** One control of the toolbar: its icon above its word, both inside the button's own shape. */
     @Composable
     private fun Action(icon: Int, word: Int, modifier: Modifier, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
         val content: @Composable RowScope.() -> Unit = {
@@ -253,16 +227,6 @@ class MainActivity : ComponentActivity() {
         else TextButton(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
     }
 
-    /**
-     * What the app does with the voice, on one row. While a dictation records, a line across the
-     * frame's width shows whether the microphone hears a voice: flat in silence, its waves as high
-     * as the voice is loud, highest in the middle and still at both ends. Material 3's wavy line
-     * cannot do that: it keeps one height along its length and eases every change of it, so the
-     * line is drawn here. While the text of an utterance is being made, or the speech model loads,
-     * Material 3's loading indicator comes in at the end of the row and the line gives it room.
-     * The height carries the level, so it reads without colour; with animations off the waves
-     * stand still and change height in steps.
-     */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun Feedback(recording: Boolean, modifier: Modifier) {
@@ -298,7 +262,6 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     val thickness = 4.dp.toPx()
-                    // The highest wave stays clear of the frame above and of the toolbar below.
                     val highest = (size.height - thickness) / 2 - LEVEL_CLEAR.toPx()
                     val points = (size.width / 2.dp.toPx()).toInt()
                     val path = Path()
@@ -312,7 +275,6 @@ class MainActivity : ComponentActivity() {
                     drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             } else {
-                // The indicator keeps its place at the end of the row once the line has gone.
                 Spacer(Modifier.weight(1f))
             }
             val transcribing = stringResource(R.string.transcribing)
@@ -322,11 +284,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The model is missing: one button fetches it. While it downloads, a determinate wavy line and
-     * the percent in words, so that the progress reaches the user with colours and animations off,
-     * and in a few words what holds it when something does.
-     */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun ModelDownloadControl(modifier: Modifier) {
@@ -338,7 +295,7 @@ class MainActivity : ComponentActivity() {
             val seen = ArrayDeque<Long>()
             while (true) {
                 val now = ModelDownload.progress(this@MainActivity)
-                if (downloaded != null && now == null) version++ // the download ended: the model may be whole
+                if (downloaded != null && now == null) version++
                 if (now == null) seen.clear() else {
                     stillSeconds = if (now.waiting == null && seen.isNotEmpty() && now.bytes == seen.last()) stillSeconds + 1 else 0
                     seen.addLast(now.bytes)
@@ -377,10 +334,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The settings, in a modal bottom sheet over the screen: its switches, then what the app knows
-     * of itself, to read, not to act on.
-     */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit) {
@@ -427,12 +380,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // A file the app stopped writing without closing it (the app was killed) is closed here,
-        // so that its sound is whole when the transcription reads it.
         val dir = RecordingService.dictations(this).path
         Core.repair(dir, RecordingService.current?.path)
-        // What was said and not transcribed yet (the app was killed, or the model came after) is
-        // transcribed now. The service is of type microphone, which needs the permission.
+        // The service is of type microphone, which needs the permission.
         val waiting = Core.untranscribed(dir, RecordingService.current?.path).isNotEmpty()
         if (waiting && !RecordingService.transcribing && ModelDownload.ready(this)
             && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -449,20 +399,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        /** The gap between the frame and the toolbar, where the voice level shows. */
         val LEVEL_ROOM = 64.dp
         val LEVEL_CLEAR = 12.dp
-        /** The line stops well inside the frame's sides. */
         val LEVEL_INSET = 56.dp
-        /** Room for an icon above a word, and the space around them. */
         val TOOLBAR_HEIGHT = 80.dp
         val WAVE_LENGTH = 40.dp
         const val WAVES_PER_SECOND = 1f
-        /** The share of the way to the level heard the line takes at each frame of the screen. */
         const val FOLLOW = 0.35f
-        /** Material 3 shows no indicator for a wait under 200 ms. */
         const val WORKING_AFTER_MS = 200L
-        /** From this level on, the line says to a screen reader that a voice is heard. */
         const val HEARD = 0.1f
     }
 }

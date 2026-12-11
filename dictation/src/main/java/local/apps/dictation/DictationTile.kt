@@ -7,19 +7,9 @@ import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/**
- * The one gesture that starts and stops a dictation from anywhere, locked screen included: a
- * tile of the quick settings, which the user pulls down from the top of any screen. On while a
- * dictation records, off otherwise.
- *
- * Android lets the microphone start only from an app the user sees, so the tile starts the
- * dictation through [StartActivity], a window without content that opens over the locked
- * screen, starts the service and closes at once: the user stays where they were.
- */
 class DictationTile : TileService() {
 
     companion object {
-        /** Asks Android to read the tile's state again, after a dictation starts or stops. */
         fun refresh(context: Context) =
             requestListeningState(context, ComponentName(context, DictationTile::class.java))
     }

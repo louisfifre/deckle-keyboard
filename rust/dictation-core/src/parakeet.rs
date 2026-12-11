@@ -10,6 +10,11 @@
 //! HTP, through ONNX Runtime's QNN provider, in FP16) and agrees with the processor on a known
 //! sound, and on the processor otherwise. The choice is made once, in [`Model::load`], and
 //! nowhere else. The chip takes one length of sound: a longer utterance goes to the processor.
+//!
+//! The AI chip gets its encoder in one of two ways. When the model folder holds an encoder
+//! compiled ahead for the phone's chip ([`COMPILED_AHEAD`]), the chip loads that one and nothing
+//! is compiled on the phone. Otherwise the phone compiles the model's own encoder, rewritten for
+//! the chips (see `chip_graph`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -82,6 +87,30 @@ pub enum Engine {
 
 /// The encoder as the chips get it (see `chip_graph`), kept only while the model loads.
 const CHIP_ENCODER: &str = "encoder-chip.onnx";
+/// The encoder compiled ahead for the AI chip of a Snapdragon 8 Gen 3 (SM8650), in the model
+/// folder when someone put it there: a one-node graph that names the compiled file beside it,
+/// `encoder.bin`. Both are made on a computer, from the model's `.nemo` file, exported with
+/// `AHEAD_MEL_COLUMNS` columns and the sound's length as an input, then compiled by Qualcomm's
+/// own tools. On a OnePlus 12 it agrees with the processor where the encoder compiled on the
+/// phone does not.
+pub const COMPILED_AHEAD: &str = "sm8650/encoder.onnx";
+/// The input length of the encoder compiled ahead, in mel columns: the longest span, 30 s,
+/// padded like `CHIP_MEL_COLUMNS`. A computer compiles that length, which the phone does not.
+const AHEAD_MEL_COLUMNS: usize = 30 * MEL_PER_SECOND + 8;
+
+/// How an encoder takes the mel columns of a sound.
+#[derive(Clone, Copy)]
+enum Feed {
+    /// As many columns as the sound has, with their count.
+    Whole,
+    /// A set number of columns, the sound's padded with zeros to it, with the sound's own count:
+    /// the encoder ignores the padding.
+    Padded(usize),
+    /// The same, for the encoder compiled ahead: it keeps the names its export gave it, takes
+    /// the count as a decimal number, and does not say how many of its frames are the sound's,
+    /// which are counted here.
+    Ahead(usize),
+}
 /// The processor's encoder frames of the known sound, kept to check a chip at each load.
 const REFERENCE: &str = "encoder-reference.f32";
 
@@ -107,6 +136,8 @@ pub struct Model {
     /// The processor's encoder when `encoder` is on a chip, loaded at the first utterance longer
     /// than the chip takes.
     processor_encoder: Option<Session>,
+    /// How `encoder` takes its columns when it is on a chip.
+    chip_feed: Feed,
     env: &'static Environment,
     encoder_file: PathBuf,
     threads: usize,
@@ -130,10 +161,16 @@ impl Model {
         let encoder_file = dir.join("fp16/encoder-model.fp16.onnx");
         let mut preprocessor = on_processor(env, &dir.join("nemo128.onnx"), threads)?;
         let chip_encoder = cache.join(CHIP_ENCODER);
+        let ahead = Some(dir.join(COMPILED_AHEAD)).filter(|graph| graph.exists());
+        let feed_on = |engine| match (engine, &ahead) {
+            (Engine::Npu, Some(_)) => Feed::Ahead(AHEAD_MEL_COLUMNS),
+            _ => Feed::Padded(CHIP_MEL_COLUMNS),
+        };
         let mut on_chip = |engine| -> Result<Session, String> {
             let reference = reference(env, &encoder_file, threads, &mut preprocessor, cache)?;
-            encoder_on_chip(env, &encoder_file, &chip_encoder, cache, engine, |session| {
-                let agreement = agreement(&reference, &encode(&mut preprocessor, session, &known_sound(), Some(CHIP_MEL_COLUMNS))?);
+            let ahead = ahead.as_deref().filter(|_| engine == Engine::Npu);
+            encoder_on_chip(env, &encoder_file, &chip_encoder, cache, engine, ahead, |session| {
+                let agreement = agreement(&reference, &encode(&mut preprocessor, session, &known_sound(), feed_on(engine))?);
                 if agreement < CHIP_AGREEMENT {
                     return Err(format!("its output differs from the processor's (cosine {agreement:.2})"));
                 }
@@ -158,6 +195,7 @@ impl Model {
             preprocessor,
             encoder,
             processor_encoder: None,
+            chip_feed: feed_on(engine),
             env,
             encoder_file,
             threads,
@@ -207,16 +245,19 @@ impl Model {
     /// The encoder frames of the sound, each 1024 values: on the chip when the sound fits the
     /// length it takes, on the processor otherwise.
     fn encode(&mut self, samples: &[f32]) -> Result<Vec<Vec<f32>>, String> {
-        let on_chip = self.engine != Engine::Processor && mel_columns(samples.len()) <= CHIP_MEL_COLUMNS;
+        let on_chip = match self.chip_feed {
+            Feed::Padded(width) | Feed::Ahead(width) => self.engine != Engine::Processor && mel_columns(samples.len()) <= width,
+            Feed::Whole => false,
+        };
         if self.engine == Engine::Processor || on_chip {
-            let width = on_chip.then_some(CHIP_MEL_COLUMNS);
-            return encode(&mut self.preprocessor, &mut self.encoder, samples, width);
+            let feed = if on_chip { self.chip_feed } else { Feed::Whole };
+            return encode(&mut self.preprocessor, &mut self.encoder, samples, feed);
         }
         if self.processor_encoder.is_none() {
             self.processor_encoder = Some(on_processor(self.env, &self.encoder_file, self.threads)?);
         }
         let encoder = self.processor_encoder.as_mut().expect("just loaded");
-        encode(&mut self.preprocessor, encoder, samples, None)
+        encode(&mut self.preprocessor, encoder, samples, Feed::Whole)
     }
 
     /// Greedy decoding of the token-and-duration transducer over the encoder frames.
@@ -279,11 +320,15 @@ fn mel_columns(samples: usize) -> usize {
     samples * MEL_PER_SECOND / MODEL_RATE as usize + 1
 }
 
-/// The encoder frames of 16 kHz sound, each 1024 values, through `preprocessor` and `encoder`.
-/// With `width`, the encoder takes that many mel columns and no other number (a chip compiled
-/// it for one length): the columns are padded with zeros to it, and the true length tells the
-/// encoder to ignore them.
-fn encode(preprocessor: &mut Session, encoder: &mut Session, samples: &[f32], width: Option<usize>) -> Result<Vec<Vec<f32>>, String> {
+/// How many frames the encoder makes of `columns` mel columns: it halves them three times, each
+/// time rounding up.
+fn frames_of(columns: usize) -> usize {
+    (0..3).fold(columns, |count, _| count.saturating_sub(1) / 2 + 1)
+}
+
+/// The encoder frames of 16 kHz sound, each 1024 values, through `preprocessor` and `encoder`,
+/// which takes its columns as `feed` says.
+fn encode(preprocessor: &mut Session, encoder: &mut Session, samples: &[f32], feed: Feed) -> Result<Vec<Vec<f32>>, String> {
     (|| -> ort::Result<Vec<Vec<f32>>> {
         let mel = preprocessor.run(ort::inputs![
             "waveforms" => Tensor::from_array(([1usize, samples.len()], samples.to_vec()))?,
@@ -292,20 +337,34 @@ fn encode(preprocessor: &mut Session, encoder: &mut Session, samples: &[f32], wi
         let (shape, features) = mel["features"].try_extract_tensor::<f32>()?;
         let (bands, columns) = (shape[1] as usize, shape[2] as usize);
         let valid = mel["features_lens"].try_extract_tensor::<i64>()?.1[0];
-        let width = width.unwrap_or(columns).max(columns);
+        let width = match feed {
+            Feed::Whole => columns,
+            Feed::Padded(width) | Feed::Ahead(width) => width.max(columns),
+        };
         let mut padded = vec![0f32; bands * width];
         for band in 0..bands {
             padded[band * width..band * width + columns].copy_from_slice(&features[band * columns..(band + 1) * columns]);
         }
         drop(mel);
 
-        let encoded = encoder.run(ort::inputs![
-            "audio_signal" => Tensor::from_array(([1usize, bands, width], padded))?,
-            "length" => Tensor::from_array(([1usize], vec![valid]))?,
-        ])?;
-        let (shape, outputs) = encoded["outputs"].try_extract_tensor::<f32>()?;
+        let input = Tensor::from_array(([1usize, bands, width], padded))?;
+        let (encoded, output) = match feed {
+            Feed::Ahead(_) => {
+                let length = Tensor::from_array(([1usize], vec![valid as f32]))?;
+                (encoder.run(ort::inputs!["x" => input, "length" => length])?, "encoder_out")
+            }
+            _ => {
+                let length = Tensor::from_array(([1usize], vec![valid]))?;
+                (encoder.run(ort::inputs!["audio_signal" => input, "length" => length])?, "outputs")
+            }
+        };
+        let (shape, outputs) = encoded[output].try_extract_tensor::<f32>()?;
         let (size, steps) = (shape[1] as usize, shape[2] as usize);
-        let usable = (encoded["encoded_lengths"].try_extract_tensor::<i64>()?.1[0] as usize).min(steps);
+        let usable = match feed {
+            Feed::Ahead(_) => frames_of(valid as usize),
+            _ => encoded["encoded_lengths"].try_extract_tensor::<i64>()?.1[0] as usize,
+        }
+        .min(steps);
         // [1, size, steps]: one time step is a strided column, copied into its own frame.
         Ok((0..usable).map(|t| (0..size).map(|d| outputs[d * steps + t]).collect()).collect())
     })()
@@ -341,7 +400,7 @@ fn reference(env: &Environment, model: &Path, threads: usize, preprocessor: &mut
             return Ok(values.chunks(FRAME).map(<[f32]>::to_vec).collect());
         }
     }
-    let frames = encode(preprocessor, &mut on_processor(env, model, threads)?, &known_sound(), None)?;
+    let frames = encode(preprocessor, &mut on_processor(env, model, threads)?, &known_sound(), Feed::Whole)?;
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     let bytes: Vec<u8> = frames.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let part = kept.with_extension("part");
@@ -376,15 +435,17 @@ fn chip_encoder(model: &Path, to: &Path) -> Result<(), String> {
     })
 }
 
-/// The encoder on a chip: on the AI chip from its compiled form in `cache` when there is one,
-/// otherwise compiled from `model` rewritten for the chips at `chip_model`, at the chip's length,
-/// and its compiled form written to `cache`. The session is given only once `check` passes on it.
+/// The encoder on a chip. On the AI chip, the one compiled ahead at `ahead` when there is one.
+/// Otherwise from its compiled form in `cache` when there is one, or compiled from `model`
+/// rewritten for the chips at `chip_model`, at the chip's length, and its compiled form written
+/// to `cache`. The session is given only once `check` passes on it.
 fn encoder_on_chip(
     env: &Environment,
     model: &Path,
     chip_model: &Path,
     cache: &Path,
     engine: Engine,
+    ahead: Option<&Path>,
     check: impl FnOnce(&mut Session) -> Result<(), String>,
 ) -> Result<Session, String> {
     let gpu = engine == Engine::Gpu;
@@ -398,10 +459,12 @@ fn encoder_on_chip(
             .build()
             .error_on_failure();
         let text = |e: &dyn std::fmt::Display| e.to_string();
-        let mut builder = Session::builder(env)
-            .map_err(|e| text(&e))?
-            .with_execution_providers([qnn])
-            .map_err(|e| text(&e))?
+        let mut builder = Session::builder(env).map_err(|e| text(&e))?.with_execution_providers([qnn]).map_err(|e| text(&e))?;
+        if ahead.is_some() {
+            // Compiled ahead: its one length is in the file, and nothing is compiled here.
+            return builder.commit_from_file(from).map_err(|e| text(&e));
+        }
+        builder = builder
             // The processor is not forbidden: the chips leave it one node of the 1428, a cast of
             // the sound's length to a whole number (seen on a OnePlus 12).
             .with_dimension_override("audio_signal_dynamic_axes_1", 1)
@@ -426,13 +489,22 @@ fn encoder_on_chip(
     // chip has passed its check: a mark found here means the last try never came back, or the
     // chip failed its check, and the chip is not tried again, so that the app transcribes on the
     // processor instead of dying, or computing wrong, at every load.
-    let trying = cache.join(if gpu { "trying-the-graphics-chip" } else { TRYING_MARK });
+    // The encoder compiled ahead has its own mark: the chip's refusal of the one compiled here
+    // says nothing about it.
+    let trying = cache.join(match (gpu, ahead) {
+        (true, _) => "trying-the-graphics-chip",
+        (false, Some(_)) => "trying-the-compiled-encoder",
+        (false, None) => TRYING_MARK,
+    });
     if let Ok(why) = fs::read_to_string(&trying) {
         return Err(if why.is_empty() { "its compiler or its first run ended the app at the last try".into() } else { why });
     }
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     fs::write(&trying, b"").map_err(|e| e.to_string())?;
     let session = (|| {
+        if let Some(graph) = ahead {
+            return open(graph, false);
+        }
         // Only the AI chip keeps a compiled form.
         if gpu {
             chip_encoder(model, chip_model)?;

@@ -28,19 +28,26 @@ class DictationTile : TileService() {
         val tile = qsTile ?: return
         val recording = RecordingService.current != null
         tile.state = if (recording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = getString(if (recording) R.string.tile_recording else R.string.tile_idle)
+        val suspended = RecordingService.state == RecordingService.State.SUSPENDED
+        tile.subtitle = getString(if (suspended) R.string.tile_suspended else if (recording) R.string.tile_recording else R.string.tile_idle)
         tile.updateTile()
     }
 
+    /**
+     * Starts or stops through [StartActivity], which Android lets the tile open while it folds
+     * the quick settings away: the user is back where they were, and at a stop they see the
+     * notification say the text is copied as the panel closes.
+     */
     override fun onClick() {
-        if (RecordingService.current != null) {
-            startService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_STOP))
-            return
+        val stop = RecordingService.current != null
+        val intent = Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (stop) intent.action = RecordingService.ACTION_STOP
+        // One request code per action, so that the two never stand for each other.
+        startActivityAndCollapse(PendingIntent.getActivity(this, if (stop) 1 else 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        if (stop) qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            subtitle = getString(R.string.tile_idle)
+            updateTile()
         }
-        val start = PendingIntent.getActivity(
-            this, 0, Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        startActivityAndCollapse(start)
     }
 }

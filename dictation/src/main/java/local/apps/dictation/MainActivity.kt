@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -421,8 +423,17 @@ class MainActivity : ComponentActivity() {
 
     private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)
 
+    /** Android carries a copied text in one transfer, which fails past about a million characters: then it says so. */
     private fun copy(text: String) {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+        try {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+            // Read back the way an app that pastes reads it: whether the clipboard holds it whole.
+            Log.i(RecordingService.TAG, "text copied: ${text.length} characters, the clipboard gives back ${clipboard.primaryClip?.getItemAt(0)?.text?.length}")
+        } catch (e: RuntimeException) {
+            Log.e(RecordingService.TAG, "text not copied: ${text.length} characters", e)
+            Toast.makeText(this, R.string.copy_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onResume() {
@@ -439,14 +450,16 @@ class MainActivity : ComponentActivity() {
         ) {
             startForegroundService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_TRANSCRIBE))
         }
-        RecordingService.onChange = { version++ }
+        RecordingService.watch(watcher)
         version++
     }
 
     override fun onPause() {
-        RecordingService.onChange = null
+        RecordingService.unwatch(watcher)
         super.onPause()
     }
+
+    private val watcher: () -> Unit = { version++ }
 
     private companion object {
         /** The gap between the frame and the toolbar, where the voice level shows. */

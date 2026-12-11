@@ -50,6 +50,19 @@
             </intent-filter>
         </service>
 
+        <!-- The dictation keyboard. Android binds it only while the user has chosen it: under
+             another keyboard it does not run and loads nothing. The app never chooses it for them. -->
+        <service
+            android:name=".DictationKeyboard"
+            android:exported="true"
+            android:label="@string/keyboard_name"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/keyboard" />
+        </service>
+
         <service
             android:name=".RecordingService"
             android:exported="false"

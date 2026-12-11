@@ -30,15 +30,15 @@ Parakeet passe par trois étapes :
 | Ces colonnes deviennent une trame toutes les 80 ms | `fp16/encoder-model.fp16.onnx` (1,2 Go) | **puce d'IA**, sinon processeur | c'est le gros du calcul |
 | Les trames deviennent des morceaux de mots, un pas à la fois | `fp32/decoder_joint-model.onnx` (72 Mo) | processeur | appelé à chaque pas : aller-retour vers la puce trop coûteux |
 
-**La puce d'IA demande une longueur fixe.** Elle compile le modèle une fois pour une seule taille d'entrée. L'app la compile pour 30 secondes, la longueur maximale d'un énoncé, et complète chaque énoncé plus court par du silence. Le modèle reçoit la vraie longueur et ignore ce silence.
+**La puce d'IA demande une longueur fixe.** Le modèle est compilé une fois pour une seule taille d'entrée : 30 secondes, la longueur maximale d'un énoncé. Chaque énoncé plus court est complété par des zéros. Le modèle reçoit la vraie longueur et les ignore.
 
-**La première fois est lente.** Compiler l'encodeur pour la puce peut prendre plusieurs minutes. [incertain : jamais mesuré ici] Le résultat est gardé sur le téléphone (`npu/` dans le dossier privé de l'app) ; les fois suivantes, il se charge vite. Pendant ce temps, le son est gardé : rien ne se perd, le texte arrive en retard.
+**Sur ton OnePlus 12, l'encodeur de la puce est compilé d'avance, sur le PC.** Depuis le 11 décembre, la puce charge deux fichiers posés dans le dossier du modèle (`sm8650/`), et plus rien ne se compile sur le téléphone. Pourquoi, et comment les refaire : `docs/chip-encoder-explained.md`. Sans ces fichiers, l'app compile l'encodeur téléchargé sur le téléphone, ce qui prend plusieurs minutes la première fois ; sur ton OnePlus 12 cette voie calcule faux, et le processeur transcrit.
 
-**Si la puce refuse, le processeur prend le relais, tout seul.** Elle peut refuser parce qu'un pilote manque, ou parce qu'une opération du modèle n'existe pas sur elle. L'app ne coupe jamais le modèle entre la puce et le processeur : soit tout l'encodeur tourne sur la puce, soit tout tourne sur le processeur. Ainsi, ce que l'écran annonce est ce qui a tourné. Sous le bouton, une ligne dit « Transcrit par la puce d'IA » ou « Transcrit par le processeur », avec la vitesse mesurée (« 40 fois plus vite que la parole »), et, si la puce a refusé, sa raison.
+**Si la puce refuse, le processeur prend le relais, tout seul.** Elle peut refuser parce qu'un pilote manque, parce qu'une opération du modèle n'existe pas sur elle, ou parce que son résultat sur un son connu s'écarte de celui du processeur. L'app ne coupe jamais le modèle entre la puce et le processeur : soit tout l'encodeur tourne sur la puce, soit tout tourne sur le processeur. Ainsi, ce que l'écran annonce est ce qui a tourné. Sous le bouton, une ligne dit « Transcrit par la puce d'IA » ou « Transcrit par le processeur », avec la vitesse mesurée (« 40 fois plus vite que la parole »), et, si la puce a refusé, sa raison.
 
 **Le choix du moteur tient en un seul endroit**, `Model::load` dans `rust/dictation-core/src/parakeet.rs`. Pour ton Pixel 6a, qui n'a pas de puce Qualcomm, il suffira d'y ajouter une branche, sans rien réécrire.
 
-**La vitesse sur ton téléphone n'est pas mesurée.** Le chiffre de 115 fois le temps réel vient d'une fiche publiée pour un Galaxy S26, avec un autre moteur (LiteRT). [établi : c'est ce que dit la fiche ; non mesuré ici] La première dictée sur ton OnePlus le dira, sur l'écran et dans le journal (`adb logcat -s Dictation`).
+**La vitesse sur ton téléphone : 29,5 fois le temps réel sur la puce d'IA, 8,1 sur le processeur.** [établi, mesuré le 11 décembre sur une dictée de 63,6 s]
 
 Sur le PC, sur le processeur, la même chaîne fait 12 fois le temps réel. [établi, mesuré le 4 décembre sur une dictée de 8 min 41 s]
 

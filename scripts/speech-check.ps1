@@ -1,7 +1,3 @@
-# What the emulator checks of the transcription need on the PC: a long dictation spoken by
-# Windows' own French voice, and a word-by-word comparison of the app's text with what was said.
-# Dot-sourced by check-on-emulator.ps1.
-
 Add-Type -AssemblyName System.Speech
 Add-Type -TypeDefinition @'
 public static class SpeechCheck {
@@ -50,9 +46,6 @@ public static class SpeechCheck {
 }
 '@
 
-# Writes the dictation to $path (16-bit mono WAV at 48 kHz, like a phone's microphone) and
-# returns its length in seconds: each paragraph of $textFile, then a pause whose length cycles
-# from 0.8 s to 45 s, with a faint noise (about -63 dBFS) so that no pause is digital silence.
 function New-SpeechRecording([string]$textFile, [string]$path) {
     $rate = 48000
     $pauses = 1.5, 4, 0.8, 12, 2.5, 45, 3, 1, 6, 2

@@ -1,11 +1,6 @@
-# Runs the dictation checks on the emulator and films each one.
-# Each check leaves <name>.mp4 (the emulator screen) and <name>.txt (its result)
-# in checks/<date>/, which git ignores. How to run it: docs/emulator-checks.md.
 param(
     [string]$Avd = 'phone37',
     [switch]$SkipBuild,
-    # A folder holding the speech model's files (see parakeet::MODEL_FILES), pushed to the
-    # emulator when it lacks them; without it, the app downloads them itself.
     [string]$ModelDir,
     [string[]]$Only
 )
@@ -31,7 +26,6 @@ if (-not $SkipBuild) {
     try { .\gradlew.bat -q :dictation:assembleDebug; if ($LASTEXITCODE) { throw 'build failed' } } finally { Pop-Location }
 }
 
-# The script starts its own emulator, always with -no-audio: the PC's microphone is never used.
 if ((& $adb devices) -match '^emulator-') { throw 'An emulator is already running: close it, the script starts its own with -no-audio.' }
 Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $Avd, '-memory', '4096', '-no-audio', '-no-window', '-no-boot-anim', '-no-snapshot-save' `
     -WindowStyle Hidden -RedirectStandardOutput "$out\emulator.log" -RedirectStandardError "$out\emulator-errors.log" | Out-Null
@@ -40,12 +34,10 @@ while ((Shell 'getprop sys.boot_completed').Trim() -ne '1') { Start-Sleep 2 }
 
 try {
     Adb install -r -g "$root\dictation\build\outputs\apk\debug\dictation-debug.apk" | Out-Null
-    # A dictation left from an earlier run would be transcribed first and delay the checks.
     Shell "run-as $pkg sh -c 'rm -rf files/dictations files/test-microphone.wav'" | Out-Null
     Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
     Adb logcat -c
 
-    # The first node on screen whose text, or label for a screen reader, matches.
     function Find-Node([string]$pattern) {
         $deadline = (Get-Date).AddSeconds(90)
         while ((Get-Date) -lt $deadline) {
@@ -55,7 +47,6 @@ try {
                 $nodes = ([xml]$dump).SelectNodes('//node')
                 $node = $nodes | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
                 if ($node) { return $node }
-                # A slow emulator says "<app> isn't responding" over the screen: wait for it.
                 $wait = $nodes | Where-Object { $_.text -eq 'Wait' } | Select-Object -First 1
                 if ($wait -and ($nodes | Where-Object { $_.text -match "isn't responding$" })) {
                     $null = $wait.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
@@ -66,18 +57,14 @@ try {
         }
         throw "nothing on screen matches '$pattern'"
     }
-    # The centre of that node, as "x y".
     function Find-Text([string]$pattern) {
         $null = (Find-Node $pattern).bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
         "$(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)"
     }
     function Tap([string]$pattern) { Shell "input tap $(Find-Text $pattern)" | Out-Null }
-    # A slow emulator can show "<app> isn't responding" over every screen: closed first.
     function Open-App { Shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
 
-    # The newest dictation's file: its name, its rate, its seconds of sound by file size, and its seconds by header.
     function Get-Dictation {
-        # The newest sound: its text's journal lies beside it, and is often newer.
         $name = ((Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_.Trim() -like '*.wav' } | Select-Object -First 1).Trim()
         $size = [long](Shell "run-as $pkg stat -c %s files/dictations/$name")
         $rate, $bytesPerSecond = (Shell "run-as $pkg od -An -tu4 -j24 -N8 files/dictations/$name").Trim() -split '\s+' | ForEach-Object { [long]$_ }
@@ -87,18 +74,14 @@ try {
             FileSeconds = [math]::Round(($size - 44) / $bytesPerSecond, 2); HeaderSeconds = [math]::Round($data / $bytesPerSecond, 2)
         }
     }
-    # The dump can also name another app's service (its "Last ANR service"): only this one counts.
     function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match "ServiceRecord\{\S+ \S+ $([regex]::Escape($pkg))/\.RecordingService" }
     function Get-Notifications { ((Shell 'dumpsys notification --noredact') -split "`n" | Where-Object { $_ -match 'android\.(title|text)=' }) -join "`n" }
-    # Once stopped, the service stays until the text of what was said is made, then ends: true
-    # when it still runs after 30 s.
     function Test-StillRunning {
         for ($i = 0; $i -lt 30; $i++) { if (-not (Test-Recording)) { return $false }; Start-Sleep 1 }
         $true
     }
 
     $results = [ordered]@{}
-    # Films one check: $body returns its result lines and whether it passed.
     function Invoke-Check([string]$name, [scriptblock]$body) {
         if ($Only -and $name -notin $Only) { return }
         Write-Host "check: $name"
@@ -116,17 +99,12 @@ try {
         $results[$name] = $verdict
     }
 
-    # The screen in light and dark, idle and recording; the video shows the button start and stop.
     function Save-Screen([string]$shot) {
         Shell "screencap -p /sdcard/$shot.png" | Out-Null
         Adb pull "/sdcard/$shot.png" "$out\screen-$shot.png" | Out-Null
         Shell "rm /sdcard/$shot.png" | Out-Null
     }
-    # The model first: without it the screen offers only its download, and no dictation starts.
-    # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
-    # microphone, in real time. The dictation is spoken by Windows' French voice.
 
-    # The model: pushed from the PC when -ModelDir is given, otherwise downloaded by the app.
     $modelOnPhone = "/sdcard/Android/data/$pkg/files/model"
     function Install-Model {
         Open-App
@@ -208,12 +186,10 @@ try {
     $modelSource = Install-Model
     Write-Host "model: $modelSource"
 
-    # The screen as Android describes it now: every node of the app, and what a user can touch.
     function Get-Screen {
         $null = Find-Node '^(Start|Stop)$'
         $nodes = ([xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")).SelectNodes('//node') | Where-Object { $_.package -eq $pkg }
         [pscustomobject]@{
-            # The label of each control: its own, or the one of the icon or text inside it.
             Controls = @($nodes | Where-Object { $_.clickable -eq 'true' } | ForEach-Object {
                 $label = @($_.'content-desc', $_.text) + @($_.SelectNodes('.//node') | ForEach-Object { $_.'content-desc'; $_.text }) | Where-Object { $_ } | Select-Object -First 1
                 "$label$(if ($_.enabled -eq 'false') { ' (disabled)' })"
@@ -223,8 +199,6 @@ try {
         }
     }
 
-    # The screen in light and dark, idle and recording, and the settings: the controls are only
-    # the toolbar's, nothing is written while the frame is empty, and the button says its action.
     Invoke-Check 'screen' {
         Open-App
         $idle = Get-Screen
@@ -247,10 +221,8 @@ try {
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
-        # The notice symbol may show: the first load of the model is told while it lasts.
         $controls = { param($screen) @($screen.Controls | Where-Object { $_ -ne 'Message' }) }
         $toolbar = 'Copy (disabled)', 'Settings', 'Start'
-        # On the empty frame, the only words are the controls' own.
         $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Copy', 'Start'))
         $recordingOk = -not (Compare-Object (& $controls $recording) ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
         $stoppedOk = -not (Compare-Object (& $controls $stopped) $toolbar)
@@ -337,7 +309,6 @@ try {
         $tile = "$pkg/.DictationTile"
         Shell "cmd statusbar add-tile $tile" | Out-Null
         Shell 'locksettings set-pin 1234' | Out-Null
-        # From the screen locked by a PIN: the screen goes off, comes back on the lock, and the tile is touched.
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
         Start-Sleep 2
         Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
@@ -364,10 +335,6 @@ try {
             "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
     }
 
-    # ── The text ──────────────────────────────────────────────────────────────────────────
-    # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
-    # microphone, in real time. The dictation is spoken by Windows' French voice.
-
     $speechFile = "$out\speech.wav"
     $speechSeconds = New-SpeechRecording "$root\scripts\fixtures\long-dictation.fr.txt" $speechFile
     $reference = Get-Content -Raw -Encoding UTF8 "$root\scripts\fixtures\long-dictation.fr.txt"
@@ -375,9 +342,7 @@ try {
         Adb push $speechFile /data/local/tmp/test-microphone.wav | Out-Null
         Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
     }
-    # The newest dictation's journal: its text, and whether it is whole (its last line has no text).
     function Get-Text {
-        # The journal, not the sound: a copied dictation's sound is gone.
         $name = ((Shell "run-as $pkg ls files/dictations").Split("`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '*.txt' } | Sort-Object -Descending | Select-Object -First 1) -replace '\.txt$', '.wav'
         if (-not $name) { return [pscustomobject]@{ Name = ''; Text = ''; Pauses = 0; Whole = $false } }
         $journal = @((Shell "run-as $pkg cat files/dictations/$($name -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() })
@@ -394,8 +359,7 @@ try {
         }
         Get-Text
     }
-    # The phone's clipboard: this image has no shell command that reads it, so it is pasted into
-    # the search field of Android's settings and read there. Empty when nothing was pasted.
+    # The phone's clipboard: this image has no shell command that reads it, so it is pasted into the search field of Android's settings and read there.
     function Get-PhoneClipboard {
         Shell 'am start -W -a android.settings.SETTINGS' | Out-Null
         Start-Sleep 2
@@ -410,11 +374,8 @@ try {
         $field.text
     }
     function Get-Words([string]$text) { ($text -replace '[^\p{L}\p{N}\s]', ' ').ToLowerInvariant() -split '\s+' | Where-Object { $_ } }
-    # The search field holds one line: two texts are the same when their words are.
     function Test-Same([string]$a, [string]$b) { [bool]$a -and ((Get-Words $a) -join ' ') -eq ((Get-Words $b) -join ' ') }
 
-    # Three dictations in a row, as a user makes them: each stop copies its text and only its
-    # text, each start empties the frame, and a dictation where nothing is said copies nothing.
     Invoke-Check 'dictations-in-a-row' {
         $phrases = 'Le chat dort sur le canapé du salon.', 'Demain matin, nous partirons à la montagne avec les enfants.'
         $sounds = foreach ($i in 0, 1) {
@@ -432,7 +393,6 @@ try {
             Tap '^Stop$'
             Wait-Whole 180
         }
-        # A text matches a phrase when most of the phrase's words are in it.
         $fits = { param($text, $phrase)
             $said = @(Get-Words $phrase); $heard = @(Get-Words $text)
             @($said | Where-Object { $_ -in $heard }).Count * 10 -ge $said.Count * 7
@@ -476,7 +436,6 @@ try {
             "3: nothing said; clipboard after the stop: '$clip3'"
     }
 
-    # The engine and its speed are in the log, no longer on the screen.
     $readyNote = { (((& $adb -e logcat -d -s Dictation) -match 'model loaded|times real time' | Select-Object -Last 2) -replace '^.*Dictation: ', '') -join ' / ' }
 
     Invoke-Check 'long-dictation-locked' {
@@ -484,7 +443,6 @@ try {
         Open-App
         Tap '^Start$'; $start = Get-Date
         Start-Sleep 2
-        # Screen off and deep sleep (Doze) for the whole dictation.
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
         $idle = Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle'
         Start-Sleep ([int]$speechSeconds + 3)

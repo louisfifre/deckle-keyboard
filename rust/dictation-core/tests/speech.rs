@@ -91,6 +91,37 @@ fn a_long_dictation_comes_out_whole() {
     assert!(edits * 100 <= count * 8, "more than 8 % of the words are wrong");
 }
 
+/// Runs only on a phone whose model folder holds the encoder compiled ahead for its AI chip
+/// (`parakeet::COMPILED_AHEAD`), which `DICTATION_CHIP` says by being set.
+#[test]
+fn a_dictation_comes_out_on_the_ai_chip_as_on_the_processor() {
+    if std::env::var("DICTATION_CHIP").is_err() {
+        eprintln!("skipped: DICTATION_CHIP is not set");
+        return;
+    }
+    let Some(mut s) = setup("chip") else { return };
+    let mut transcriber = Transcriber::open(&s.speech).unwrap();
+    run_to_end(&mut transcriber, &mut s.model);
+    let processor = Journal::read(&journal_of(&s.speech)).unwrap().text;
+    drop(transcriber);
+    fs::remove_file(journal_of(&s.speech)).unwrap();
+
+    let (ort, model) = (std::env::var("DICTATION_ORT").unwrap(), std::env::var("DICTATION_MODEL").unwrap());
+    let mut chip = Model::load(Path::new(&ort), Path::new(&model), true, &s.dir.join("cache-chip"), 4).unwrap();
+    assert_eq!(chip.engine(), Engine::Npu, "{:?}", chip.npu_refusal());
+    let mut transcriber = Transcriber::open(&s.speech).unwrap();
+    run_to_end(&mut transcriber, &mut chip);
+    let text = Journal::read(&journal_of(&s.speech)).unwrap().text;
+
+    let (count, edits, missing) = compare(&processor, &text);
+    eprintln!(
+        "{count} words on the processor, {edits} differ on the chip, {missing} missing; {:.1} times real time on the processor, {:.1} on the chip",
+        s.model.speed(),
+        chip.speed()
+    );
+    assert!(edits * 100 <= count * 2, "more than 2 % of the words differ from the processor's");
+}
+
 #[test]
 fn a_dictation_cut_in_the_middle_goes_on_where_its_text_stops() {
     let Some(mut s) = setup("resumed") else { return };

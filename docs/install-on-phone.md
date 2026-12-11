@@ -33,7 +33,21 @@ Le fichier à installer est `dictation\build\outputs\apk\debug\dictation-debug.a
 
 Tu peux dicter avant la fin du téléchargement : le son est gardé, et transcrit dès que le modèle est là.
 
-La première transcription prépare la puce d'IA : cela peut prendre plusieurs minutes, une seule fois. Sous le bouton, une ligne dit ensuite où le texte se fait (« par la puce d'IA » ou « par le processeur ») et à quelle vitesse.
+Les réglages de l'app disent où le texte se fait : « Transcribes on: AI chip », « Graphics chip » ou « Processor ».
+
+## Pour la puce d'IA du OnePlus 12 : poser l'encodeur compilé d'avance
+
+Sans ces deux fichiers, l'app transcrit sur le processeur. Ils sont faits sur le PC par la recette de `docs/chip-encoder-explained.md` : `encoder.bin` (1,2 Go) et `encoder.onnx`. Une seule fois, par câble, depuis le dossier qui les contient :
+
+```
+adb shell mkdir -p /sdcard/Android/data/local.apps.dictation/files/model/sm8650
+adb push encoder.bin encoder.onnx /sdcard/Android/data/local.apps.dictation/files/model/sm8650/
+adb shell chmod -R o+rwX /sdcard/Android/data/local.apps.dictation/files/model/sm8650
+```
+
+La dernière ligne compte : un dossier créé par `adb` appartient à `adb`, et l'app ne peut pas le lire tant qu'il ne lui est pas ouvert. [établi sur le OnePlus 12 le 11 décembre] Ferme l'app, rouvre-la, dicte une phrase, puis regarde les réglages : « Transcribes on: AI chip ».
+
+Les fichiers restent quand l'app est mise à jour. Une désinstallation les efface, comme le modèle.
 
 ## Ce qu'il faut essayer, parce que seul ton téléphone peut le montrer
 
@@ -47,6 +61,6 @@ Dis-moi la durée de chaque dictée, la ligne sous le bouton, si un mot manque a
 
 ## À savoir
 
-- **Garde le même PC pour construire.** Chaque APK est signé par une clé de ce PC. Un APK construit sur une autre machine a une autre clé : Android refuse de remplacer l'app, il faut la désinstaller, et la désinstallation efface le son des dictées. Voir la question sur la clé dans le rapport.
+- **Construis seulement sur une machine qui a la bonne clé.** Chaque APK est signé par la clé de la machine qui le construit (`.android\debug.keystore` dans ton dossier d'utilisateur). Un APK signé par une autre clé est refusé : il faut désinstaller l'app, et la désinstallation efface le son des dictées, le modèle et l'encodeur de la puce. Depuis le 11 décembre, le PC fixe et le portable ont la même clé, celle de l'app installée sur le OnePlus 12. Une autre machine doit d'abord recevoir une copie de ce fichier.
 - **Le son des dictées est dans le dossier privé de l'app** (`files/dictations`), invisible dans l'app. Aucune autre app ne le lit. Il y reste tant que son texte n'est pas complet et copié. Désinstaller l'app l'efface. Les prises faites avant le 30 novembre au soir restent dans `files/takes` : plus rien ne les lit.
 - **Une heure de dictée pèse environ 345 Mo** à 48 000 mesures par seconde (son brut, sans compression). Trois heures : environ 1 Go. Un fichier WAV ne dépasse pas 4 Go, soit environ 12 heures.

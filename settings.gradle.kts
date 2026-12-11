@@ -16,5 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "android-apps"
 
-// One module per application.
 include(":dictation")

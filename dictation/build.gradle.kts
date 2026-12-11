@@ -10,8 +10,6 @@ android {
 
     defaultConfig {
         applicationId = "local.apps.dictation"
-        // Android 14: both phones in question run it or later, and it is the
-        // first version where a microphone foreground service is declared as such.
         minSdk = 34
         targetSdk = 36
         versionCode = 9
@@ -31,15 +29,11 @@ android {
     sourceSets["main"].jniLibs.directories.add("build/rustJniLibs")
     sourceSets["main"].jniLibs.directories.add("build/emulatorOnnxRuntime")
 
-    // The native libraries are written out at install, not read from inside the APK: the AI
-    // chip loads its part of Qualcomm's runtime (the "skel" libraries) by file path, from the
-    // folder the app names to it.
+    // Native libraries are extracted at install: the AI chip loads Qualcomm's skel libraries by file path from the folder the app names.
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
-// ONNX Runtime runs the speech model. On the phone, its build with Qualcomm's QNN provider,
-// which brings Qualcomm's runtime for the AI chip (com.qualcomm.qti:qnn-runtime); it exists
-// for arm64 only. The emulator (x86_64) takes the plain build's library, copied beside the Rust core.
+// ONNX Runtime with Qualcomm's QNN provider exists for arm64 only; the x86_64 emulator takes the plain build's library.
 val onnxRuntime = "1.29.0"
 val emulatorOnnxRuntime: Configuration by configurations.creating
 
@@ -52,8 +46,6 @@ dependencies {
     emulatorOnnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntime@aar")
 }
 
-// The Rust core (rust/dictation-android) is built for each ABI the APK carries, with the NDK's
-// clang as linker, and its library is copied where the APK packaging looks for native libraries.
 val minSdk = android.defaultConfig.minSdk
 val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
 val clangFolder = "$sdk/ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/windows-x86_64/bin"

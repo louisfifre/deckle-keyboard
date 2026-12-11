@@ -31,49 +31,32 @@ import java.io.RandomAccessFile
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Records the sound of one dictation in a foreground service of type microphone: Android keeps
- * it running with the screen locked, as long as it was started while the app was in front of
- * the user. The sound goes to a file as it comes. Beside the recording, a second thread makes
- * the text of every dictation whose text is not whole, utterance by utterance, from the sound on
- * disk; the service ends once the recording has stopped and every text is made.
- */
 class RecordingService : Service() {
 
     companion object {
         const val ACTION_STOP = "local.apps.dictation.STOP"
-        /** Starts the service only to make the texts still missing, without recording. */
         const val ACTION_TRANSCRIBE = "local.apps.dictation.TRANSCRIBE"
         const val TAG = "Dictation"
-        // The dictation's channel is seen at a glance but never rings: in the section that shows
-        // a notification whole, with no sound and no vibration. ("recording", its first form,
-        // was low and folded away with the silent ones.)
+        // The channel is shown whole but never rings (no sound, no vibration); a low-importance channel is folded away with the silent ones.
         private const val CHANNEL = "dictation"
         private const val READY_CHANNEL = "ready"
         private const val READY = 2
-        // The notification shows the end of the text: what fits on a few lines.
         private const val LAST_WORDS = 160
-        // What Android holds for the app between two reads: at least one second up to 96 kHz.
-        // getMinBufferSize cannot tell, as it needs a rate and the rate is the microphone's.
         private const val BUFFER_BYTES = 192_000
-        // The encoder on the processor: the big cores of a phone, not the small ones.
         private const val THREADS = 4
         private const val NO_VOICE_MS = 5_000L
 
         fun dictations(context: Context) = File(context.filesDir, "dictations")
         fun model(context: Context) = File(context.getExternalFilesDir(null), "model")
 
-        /** The file of the dictation being recorded, or null when nothing records. */
         @Volatile
         var current: File? = null
             private set
 
-        /** Whether a thread is making texts. */
         @Volatile
         var transcribing = false
             private set
 
-        /** What the transcription has to tell the user, for the screen; null when it has nothing. */
         @Volatile
         var notice: String? = null
             private set
@@ -86,25 +69,18 @@ class RecordingService : Service() {
         var noVoice = false
             private set
 
-        /** The voice level the microphone hears now, from 0 to 1; 0 when nothing records. */
         @Volatile
         var level = 0f
             private set
 
-        /**
-         * When the work the user waits on began (loading the model, making the text of an
-         * utterance), on the clock of [SystemClock.elapsedRealtime]; 0 when none runs.
-         */
         @Volatile
         var workingSince = 0L
             private set
 
-        /** "npu" or "processor" once the model has loaded in this run of the app; null before. */
         @Volatile
         var engine: String? = null
             private set
 
-        /** Called on the main thread each time recording starts or stops, or text is added. */
         var onChange: (() -> Unit)? = null
     }
 
@@ -114,7 +90,6 @@ class RecordingService : Service() {
     private var transcriber: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val main = Handler(Looper.getMainLooper())
-    /** The end of the text of the dictation being recorded, for the notification. */
     @Volatile
     private var lastWords = ""
     private val recorded = ConcurrentHashMap.newKeySet<File>()
@@ -122,7 +97,6 @@ class RecordingService : Service() {
     private var madeText = false
     @Volatile
     private var recovered = false
-    /** Whether the text was put on the clipboard, and whether Android refused it. */
     @Volatile
     private var copied = false
     @Volatile
@@ -140,8 +114,7 @@ class RecordingService : Service() {
             }
             else -> startRecording()
         }
-        // Not restarted by Android if killed: the microphone may only start while the app is in
-        // front, and what was not transcribed is taken up at the next start of the app.
+        // Not restarted by Android if killed: the microphone may only start while the app is in front.
         return START_NOT_STICKY
     }
 
@@ -152,7 +125,6 @@ class RecordingService : Service() {
         lastWords = ""
         getSystemService(NotificationManager::class.java).cancel(READY)
         val dir = dictations(this)
-        // The frame empties at the tap, before the first words: only whole texts leave.
         if (Settings.clearOnStart.on(this)) Core.clear(dir.path)
 
         val sound = microphone() ?: run { fail(); return }
@@ -176,7 +148,6 @@ class RecordingService : Service() {
         DictationTile.refresh(this)
     }
 
-    /** Stops the microphone; the service stays until the text of what was said is made. */
     private fun stopRecording() {
         if (!running) {
             if (!transcribing) stopSelf()
@@ -202,7 +173,6 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
-    /** Keeps the processor awake while the screen is off, so that no sound is missed and the text goes on. */
     private fun keepAwake() {
         if (wakeLock != null) return
         wakeLock = getSystemService(PowerManager::class.java)
@@ -210,27 +180,14 @@ class RecordingService : Service() {
             .apply { acquire() }
     }
 
-    // ── The sound ───────────────────────────────────────────────────────────────────────────
-
-    /** Where the sound comes from: the microphone, or for the emulator checks a file played at its own pace. */
     private interface Sound {
         val rate: Int
         fun start()
-        /** Fills [buffer] with sound; returns the bytes read, or a negative code when it fails. */
         fun read(buffer: ByteArray): Int
         fun release()
     }
 
-    /**
-     * The microphone at its own rate: no rate is asked, so Android gives the one of the device
-     * it selects for capture, and nothing is resampled. The raw sound when the device declares
-     * it; otherwise the speech source, which Android's compatibility rules keep free of noise
-     * reduction and gain control by default. Null when the microphone cannot be opened.
-     *
-     * A debuggable build that finds `test-microphone.wav` in its private folder plays that file
-     * instead, at real-time pace: the emulator has no voice, and only adb can put the file there.
-     */
-    @SuppressLint("MissingPermission") // The screen starts the service only once the permission is granted.
+    @SuppressLint("MissingPermission")
     private fun microphone(): Sound? {
         val test = File(filesDir, "test-microphone.wav")
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && test.exists()) {
@@ -282,7 +239,6 @@ class RecordingService : Service() {
         }
     }
 
-    /** A 16-bit mono WAV played as a microphone would give it: in real time, then silence. */
     private class TestSound(file: File) : Sound {
         private val input = RandomAccessFile(file, "r")
         override val rate: Int = input.run { seek(24); Integer.reverseBytes(readInt()) }
@@ -304,11 +260,10 @@ class RecordingService : Service() {
     private fun record(sound: Sound, handle: Long) {
         var failed = false
         try {
-            // Each read goes straight to the file: if the app dies, all sound read so far is on the phone.
             sound.start()
             val started = SystemClock.elapsedRealtime()
             var heard = false
-            val buffer = ByteArray(sound.rate * 2 / 10) // 0.1 s of 16-bit samples
+            val buffer = ByteArray(sound.rate * 2 / 10)
             while (running) {
                 val n = sound.read(buffer)
                 if (n < 0) {
@@ -342,7 +297,6 @@ class RecordingService : Service() {
         micTaken = false
         noVoice = false
         level = 0f
-        // Only now is the file whole: the transcription may end its text.
         current = null
         if (failed) fail()
     }
@@ -367,9 +321,6 @@ class RecordingService : Service() {
         stopSelf()
     }
 
-    // ── The text ────────────────────────────────────────────────────────────────────────────
-
-    /** Starts the thread that makes the texts, unless it runs. Main thread only. */
     private fun startTranscribing() {
         if (transcriber != null) return
         transcribing = true
@@ -383,8 +334,6 @@ class RecordingService : Service() {
             }
             main.post {
                 transcriber = null
-                // A dictation started while the thread was ending gets a new one. After a failure
-                // (the model would not load), the next start of the app tries again: the sound is kept.
                 if (running && ended) startTranscribing() else {
                     transcribing = false
                     if (!running) end()
@@ -393,10 +342,6 @@ class RecordingService : Service() {
         }, "transcription").apply { start() }
     }
 
-    /**
-     * Makes the text of every dictation whose text is not whole, oldest first, the one being
-     * recorded last, until none is left and nothing records. The model stays loaded meanwhile.
-     */
     private fun transcribe(): Boolean {
         val dir = dictations(this).path
         val modelDir = model(this)
@@ -412,8 +357,6 @@ class RecordingService : Service() {
         val loadStarted = SystemClock.elapsedRealtime()
         workingSince = loadStarted
         val model = try {
-            // The AI chip is asked for: the core uses it only when its output agrees with the
-            // processor's on a known sound, and falls back on the processor otherwise.
             Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
         } finally {
             workingSince = 0
@@ -423,10 +366,7 @@ class RecordingService : Service() {
             RecordingService.engine = engine
             val refusal = Core.npuRefusal(model)
             Log.i(TAG, "model loaded in ${SystemClock.elapsedRealtime() - loadStarted} ms on $engine${if (refusal.isEmpty()) "" else ", AI chip refused: $refusal"}")
-            // Which engine answered and how fast are in the log, for who builds the app, not on the screen.
             note(null)
-            // A dictation whose text cannot be made (its file is damaged) is left for this run,
-            // its sound kept, so that it never holds back the others.
             val failed = HashSet<File>()
             while (true) {
                 val recording = current
@@ -450,7 +390,6 @@ class RecordingService : Service() {
         return true
     }
 
-    /** Copies a dictation's sound and journal to "kept" in the app's folder of the shared storage. */
     private fun keep(sound: File) {
         val kept = File(getExternalFilesDir(null), "kept")
         try {
@@ -461,15 +400,12 @@ class RecordingService : Service() {
         }
     }
 
-    /** Makes the text of one dictation, step by step, until it is whole or the app stops. */
     private fun transcribeOne(sound: File, model: Long) {
         val handle = Core.openTranscriber(sound.path)
-        // A dictation taken up after the app died may hold text from before: it counts as said.
         var said = sound !in recorded
         try {
             while (true) {
                 val ended = current != sound
-                // A step is long only when it ends an utterance and makes its text.
                 workingSince = SystemClock.elapsedRealtime()
                 val added = try {
                     Core.step(handle, model, ended)
@@ -500,12 +436,6 @@ class RecordingService : Service() {
         }
     }
 
-    /**
-     * Puts the frame's text on the clipboard, as Deckle does at every stop, then lets go of the
-     * sounds whose text is whole. The text is read at once, before a new start can clear it.
-     * Android lets an app write the clipboard from the background; should it refuse, the sound
-     * stays and the ready notification says to copy from the app.
-     */
     private fun copy() {
         val dir = dictations(this).path
         val text = Core.text(dir)
@@ -526,12 +456,6 @@ class RecordingService : Service() {
         main.post { onChange?.invoke() }
     }
 
-    /**
-     * The dictation's notification. While it records: the end of its text, the newest words
-     * always in view, and the stop button; on a locked screen, Android shows the words only when
-     * its own setting shows the content of notifications, and otherwise only that it records.
-     * Once it has stopped: that the text is being finished.
-     */
     private fun notification(recording: Boolean): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.deleteNotificationChannel("recording")
@@ -551,7 +475,6 @@ class RecordingService : Service() {
         val notice = if (!recording) null else if (micTaken) getString(R.string.mic_taken) else if (noVoice) getString(R.string.no_voice) else null
         val plain = notice ?: getString(if (recording) R.string.notification_text else R.string.notification_transcribing)
         val words = lastWords
-        // The words fill the lines from the end: the oldest leave on the left, cut at a word.
         val shown = if (words.length <= LAST_WORDS) words else "… " + words.takeLast(LAST_WORDS).substringAfter(' ')
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -573,11 +496,6 @@ class RecordingService : Service() {
         return builder.build()
     }
 
-    /**
-     * The work has ended: a quiet notification says whether the text is ready, what came back
-     * from a dictation that was stopped, and whether a part is still missing; nothing when
-     * nothing was said.
-     */
     private fun tell() {
         val missing = Core.untranscribed(dictations(this).path, null).isNotEmpty()
         val made = madeText || recovered

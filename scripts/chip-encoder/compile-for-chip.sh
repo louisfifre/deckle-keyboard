@@ -1,12 +1,4 @@
 #!/bin/bash
-# Compiles the exported encoder for the AI chip of a Snapdragon 8 Gen 3 (SM8650, Hexagon v75),
-# on this computer, with Qualcomm's tools: the converter turns the ONNX graph into a QNN model
-# in 16-bit floats, keeping the inputs and the output as the export has them (--preserve_io),
-# the generator builds it as a library, and the chip's own compiler, which runs here too, makes
-# of it the file the phone loads: a context binary. Beside it goes the one-node graph through
-# which ONNX Runtime loads it. The two files of <out dir>/sm8650 go in the app's model folder.
-#
-# usage: compile-for-chip.sh <dir of the exported encoder.onnx> <out dir>
 QAIRT=${QAIRT:-/opt/qairt/qairt/2.40.0.251030}
 here=$(dirname "$(readlink -f "$0")")
 exported=$(readlink -f "$1")/encoder.onnx
@@ -18,7 +10,7 @@ set -e
 qnn-onnx-converter --input_network "$exported" --output_path encoder.cpp --float_bitwidth 16 --preserve_io > convert.log 2>&1
 qnn-model-lib-generator -c encoder.cpp -b encoder.bin -o model_libs -t x86_64-linux-clang > model-lib.log 2>&1
 
-# The chip: SM8650 is soc_id 57. The graph is named after the converter's output file.
+# SM8650 is soc_id 57 for Qualcomm's tools; the graph is named after the converter's output file.
 cat > htp_config.json <<EOF
 {
     "graphs": [ { "vtcm_mb": 8, "O": 3, "graph_names": ["encoder"] } ],

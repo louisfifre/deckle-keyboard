@@ -285,3 +285,39 @@ fn the_dictation_being_recorded_is_not_waiting_for_its_text() {
     assert!(dictations::untranscribed(dir.path(), Some(&sound)).is_empty());
     assert_eq!(dictations::untranscribed(dir.path(), None), vec![sound]);
 }
+
+/// Pushes the levels into `segmenter` and collects the spans, then flushes.
+fn spans_with(mut segmenter: Segmenter, levels: impl IntoIterator<Item = f32>) -> Vec<Span> {
+    let mut spans: Vec<Span> = levels.into_iter().filter_map(|l| segmenter.push(l)).collect();
+    spans.extend(segmenter.flush());
+    spans
+}
+
+#[test]
+fn a_shorter_wait_ends_an_utterance_at_a_silence_the_default_keeps_inside() {
+    let levels = [quiet(5.0), talk(4.0), quiet(1.0), talk(3.0), quiet(5.0)].concat();
+    assert_eq!(spans_with(Segmenter::default(), levels.iter().copied()).len(), 1);
+    assert_eq!(spans_with(Segmenter::with_wait(600), levels).len(), 2);
+}
+
+#[test]
+fn a_shorter_wait_does_not_turn_a_short_silence_into_a_pause() {
+    let levels = [quiet(5.0), talk(4.0), quiet(1.0), talk(3.0), quiet(3.0), talk(2.0), quiet(5.0)].concat();
+    let found = spans_with(Segmenter::with_wait(600), levels);
+    assert_eq!(found.iter().map(|s| s.pause).collect::<Vec<_>>(), vec![false, false, true]);
+}
+
+#[test]
+fn words_said_are_held_until_their_utterance_ends() {
+    let mut segmenter = Segmenter::with_wait(600);
+    let mut ended = Vec::new();
+    for level in [quiet(5.0), talk(2.0)].concat() {
+        ended.extend(segmenter.push(level));
+    }
+    assert!(ended.is_empty() && segmenter.holds_voice());
+    for level in quiet(1.0) {
+        ended.extend(segmenter.push(level));
+    }
+    assert_eq!(ended.len(), 1);
+    assert!(!segmenter.holds_voice());
+}

@@ -111,6 +111,11 @@ class RecordingService : Service() {
         var workingSince = 0L
             private set
 
+        /** Whether words were heard in the dictation being recorded that have no text yet. */
+        @Volatile
+        var holdsVoice = false
+            private set
+
         /** "npu" or "processor" once the model has loaded in this run of the app; null before. */
         @Volatile
         var engine: String? = null
@@ -633,7 +638,7 @@ class RecordingService : Service() {
 
     /** Makes the text of one dictation, step by step, until it is whole or the app stops. */
     private fun transcribeOne(sound: File, model: Long) {
-        val handle = Core.openTranscriber(sound.path)
+        val handle = Core.openTranscriber(sound.path, Settings.sentenceEnd.value(this))
         // A dictation taken up after the app died may hold text from before: it counts as said.
         var said = sound !in recorded
         try {
@@ -646,6 +651,7 @@ class RecordingService : Service() {
                 } finally {
                     workingSince = 0
                 }
+                holdsVoice = !ended && Core.holdsVoice(handle)
                 if (added.isNotEmpty()) {
                     Log.i(TAG, "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
                     said = true
@@ -666,6 +672,7 @@ class RecordingService : Service() {
                 if (added.isEmpty() && !ended) SystemClock.sleep(300)
             }
         } finally {
+            holdsVoice = false
             Core.freeTranscriber(handle)
         }
     }

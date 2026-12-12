@@ -236,10 +236,13 @@ pub fn freeModel<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) 
 // ── The text of a dictation ──────────────────────────────────────────────────────────────────
 
 #[jni_mangle("local.apps.dictation.Core")]
-pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: JString<'l>) -> jlong {
+pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: JString<'l>, wait_ms: jint) -> jlong {
     env.with_env(|env| {
         let sound = path_of(env, &sound)?;
-        let opened = Transcriber::open(&sound).map(|t| Box::into_raw(Box::new(t)) as jlong);
+        let opened = Transcriber::open(&sound).map(|mut t| {
+            t.set_wait(wait_ms.max(0) as u32);
+            Box::into_raw(Box::new(t)) as jlong
+        });
         or_throw(env, opened)
     })
     .resolve::<ThrowRuntimeExAndDefault>()
@@ -265,6 +268,16 @@ pub fn isWhole<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlo
         // SAFETY: as in `step`.
         let transcriber = unsafe { &*(transcriber as *const Transcriber) };
         Result::Ok(transcriber.whole())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn holdsVoice<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong) -> jboolean {
+    env.with_env(|_| {
+        // SAFETY: as in `step`.
+        let transcriber = unsafe { &*(transcriber as *const Transcriber) };
+        Result::Ok(transcriber.holds_voice())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

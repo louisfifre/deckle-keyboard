@@ -26,7 +26,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawOutline
+import java.text.NumberFormat
+import kotlin.math.max
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -135,6 +142,13 @@ class MainActivity : ComponentActivity() {
         var settingsOpen by remember { mutableStateOf(false) }
         val clearOnStart = Settings.clearOnStart.on(this).also { version }
         val modelReady = ModelDownload.ready(this).also { version }
+        val transcribing = RecordingService.transcribing.also { version }
+        val live = remember { Live() }
+        if (recording || transcribing) {
+            LaunchedEffect(Unit) {
+                try { follow(live) } finally { live.level = 0f; live.edge = 0f; live.working = false }
+            }
+        }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -166,9 +180,21 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 // The frame takes the whole screen above the toolbar. Its text scrolls inside it: it is
                 // a plain surface, not a card, because a card must not scroll inside on a phone.
+                // Its edge follows the voice, and stays marked, breathing, while words said wait for
+                // their text: the user sees the utterance go through. It is read at drawing time
+                // only, so that the screen does not recompose at each of its frames.
+                val shape = MaterialTheme.shapes.large
+                val edgeColor = MaterialTheme.colorScheme.primary
                 Surface(
-                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM),
-                    shape = MaterialTheme.shapes.large,
+                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM)
+                        .drawWithContent {
+                            drawContent()
+                            if (live.edge > 0.01f) {
+                                val width = EDGE_WIDTH.toPx() * (1 + live.level)
+                                drawOutline(shape.createOutline(size, layoutDirection, this), edgeColor, live.edge, Stroke(width))
+                            }
+                        },
+                    shape = shape,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 ) {
                     Column {
@@ -199,8 +225,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // In the gap between the frame and the toolbar, only while a dictation records or its text is made.
-                if (recording || RecordingService.transcribing.also { version }) {
-                    Feedback(recording, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = LEVEL_INSET))
+                if (recording || transcribing) {
+                    Feedback(recording, live, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = LEVEL_INSET))
                 }
             }
         }
@@ -267,26 +293,10 @@ class MainActivity : ComponentActivity() {
      */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun Feedback(recording: Boolean, modifier: Modifier) {
-        var level by remember { mutableFloatStateOf(0f) }
-        var phase by remember { mutableFloatStateOf(0f) }
-        var working by remember { mutableStateOf(false) }
-        val still = remember {
-            android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }
-        LaunchedEffect(Unit) {
-            var last = withFrameNanos { it }
-            while (true) {
-                withFrameNanos { now ->
-                    val heard = RecordingService.level
-                    level = if (still) heard else level + (heard - level) * FOLLOW
-                    if (!still) phase += (now - last) / 1e9f * WAVES_PER_SECOND * 2 * PI.toFloat()
-                    last = now
-                    val since = RecordingService.workingSince
-                    working = since != 0L && SystemClock.elapsedRealtime() - since >= WORKING_AFTER_MS
-                }
-            }
-        }
+    private fun Feedback(recording: Boolean, live: Live, modifier: Modifier) {
+        val level = live.level
+        val phase = live.phase
+        val working = live.working
         Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             if (recording) {
                 val heard = stringResource(R.string.voice_heard)
@@ -320,6 +330,39 @@ class MainActivity : ComponentActivity() {
             val transcribing = stringResource(R.string.transcribing)
             AnimatedVisibility(working, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
                 LoadingIndicator(Modifier.padding(start = if (recording) 8.dp else 0.dp).size(24.dp).semantics { contentDescription = transcribing })
+            }
+        }
+    }
+
+    /** What the screen follows at each of its frames while a dictation records or its text is made. */
+    private class Live {
+        var level by mutableFloatStateOf(0f)
+        var phase by mutableFloatStateOf(0f)
+        var working by mutableStateOf(false)
+        /** How marked the frame's edge is, from 0 (not at all) to 1. */
+        var edge by mutableFloatStateOf(0f)
+    }
+
+    /**
+     * Follows the service at each frame of the screen, until cancelled. With animations off, the
+     * values jump to their place and the edge stands still instead of breathing.
+     */
+    private suspend fun follow(live: Live) {
+        val still = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val first = withFrameNanos { it }
+        var last = first
+        while (true) {
+            withFrameNanos { now ->
+                val heard = RecordingService.level
+                live.level = if (still) heard else live.level + (heard - live.level) * FOLLOW
+                if (!still) live.phase += (now - last) / 1e9f * WAVES_PER_SECOND * 2 * PI.toFloat()
+                last = now
+                val since = RecordingService.workingSince
+                val working = since != 0L && SystemClock.elapsedRealtime() - since >= WORKING_AFTER_MS
+                live.working = working
+                val breath = if (still) EDGE_HELD else EDGE_HELD + EDGE_BREATH * sin(2 * PI.toFloat() * (now - first) / 1e9f / BREATH_SECONDS)
+                val edge = if (RecordingService.holdsVoice || working) max(live.level, breath) else live.level
+                live.edge = if (still) edge else live.edge + (edge - live.edge) * FOLLOW
             }
         }
     }
@@ -398,6 +441,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.toggleable(on, role = Role.Switch) { setting.set(this@MainActivity, it); version++ },
                     )
                 }
+                SentenceEnd(colors)
                 Spacer(Modifier.height(8.dp))
                 Info(
                     R.string.settings_model,
@@ -408,6 +452,28 @@ class MainActivity : ComponentActivity() {
                     Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
                 }
                 Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+            }
+        }
+    }
+
+    /** The silence that ends a sentence, one of a few values side by side. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun SentenceEnd(colors: androidx.compose.material3.ListItemColors) {
+        val setting = Settings.sentenceEnd
+        val chosen = setting.value(this).also { version }
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_sentence_end)) },
+            supportingContent = { Text(stringResource(R.string.settings_sentence_end_help)) },
+            colors = colors,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            setting.values.forEachIndexed { i, ms ->
+                SegmentedButton(
+                    selected = ms == chosen,
+                    onClick = { setting.set(this@MainActivity, ms); version++ },
+                    shape = SegmentedButtonDefaults.itemShape(i, setting.values.size),
+                ) { Text(stringResource(R.string.settings_sentence_end_seconds, NumberFormat.getInstance().format(ms / 1000.0))) }
             }
         }
     }
@@ -477,5 +543,11 @@ class MainActivity : ComponentActivity() {
         const val WORKING_AFTER_MS = 200L
         /** From this level on, the line says to a screen reader that a voice is heard. */
         const val HEARD = 0.1f
+        /** The frame's edge at rest, before the voice thickens it. */
+        val EDGE_WIDTH = 2.dp
+        /** How marked the edge stays while words wait for their text, and how far it breathes around that. */
+        const val EDGE_HELD = 0.45f
+        const val EDGE_BREATH = 0.2f
+        const val BREATH_SECONDS = 1.2f
     }
 }

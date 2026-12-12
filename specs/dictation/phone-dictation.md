@@ -1,6 +1,8 @@
 # Speak as long as you want, screen locked, and get back a well-framed text
 
 > Not reviewed. Draft, not confirmed.
+>
+> The rules marked *(11 December)* were written for the base of the keyboard, from the maintainer's words of 10 and 11 December 2026, and are not reviewed by him either.
 
 This spec starts from [Deckle's dictation spec][deckle-spec], which says how dictation works on the computer. It keeps Deckle's need, rules and words wherever the phone is used the same way. Where the phone is used otherwise, the difference is said once, with its reason, under [Where the phone differs from Deckle](#where-the-phone-differs-from-deckle).
 
@@ -35,6 +37,8 @@ This spec starts from [Deckle's dictation spec][deckle-spec], which says how dic
 | start speaking from wherever they are, without leaving what they do | start the [dictation][dictation] on one [gesture][gesture], the same across the [system][system], and leave them where they were |
 | put the phone away and think aloud for as long as it takes | keep [listening][listening] with the screen [locked][lock], without asking for anything, without cutting them on a [pause][pause] or a [hesitation][hesitation], and take only their [voice][voice] |
 | find their thread again | show their last words at a glance, out of the way of what they are doing |
+| stop listening for a while, then go on | [suspend][suspend] the dictation and take it up again in the same text *(11 December)* |
+| dictate into the field they are typing in | start and stop the dictation from a [bar under that field][keyboard-bar], and keep it going wherever they go next *(11 December)* |
 | change subject, pause, resume | mark the [change of subject][change-of-subject] automatically or on one gesture of theirs, and keep these separations in the text |
 | stop and use what they said | stop on the same gesture, and have the whole text ready, framed, for them to put where they want |
 | choose once how their dictations are [rewritten][rewrite] | apply that choice to every dictation, without asking again |
@@ -60,12 +64,14 @@ When it goes well:
 2. Nothing is taken from what they were doing: they go on with it.
 3. The first words they say after the gesture are in the text: they wait for no signal to speak.
 4. The [product][product] shows them that it [listens][listening], in the phone's notifications.
+5. *(11 December)* One dictation runs at a time, whatever door started it: the application, the tile of the quick settings, the [keyboard bar][keyboard-bar] or the notification. Every door shows the same state, and each can stop the dictation another one started.
 
 Otherwise:
 
 5. Nothing can [transcribe][transcribe] speech, on the phone or on the machine of their own that does it: no dictation starts, and the product tells them what is missing and where to get it.
 6. The user has not let the product use the [microphone][microphone]: no dictation starts, and the product asks for it.
 7. No microphone can be used: no dictation starts, and the product tells them so.
+8. *(11 December)* Android refuses the keyboard bar the microphone: the dictation starts the way the tile starts it, through a window that shows for an instant and closes.
 
 ### Speaking
 
@@ -83,11 +89,24 @@ Otherwise:
 7. The product hears no voice from them in the first seconds of the dictation: it tells them once, and the dictation goes on.
 8. A call or another application takes the [microphone][microphone]: the dictation goes on without what is said meanwhile, the product shows that the microphone is taken, and the dictation hears them again once it is given back.
 
+### Suspending
+
+*(11 December)* When it goes well:
+
+1. One [gesture][gesture] [suspends][suspend] the dictation: the [microphone][microphone] is given back to the phone, and nothing said meanwhile is heard.
+2. One gesture takes it up again, from the notification with the screen [locked][lock] as well, however long it was suspended, and without unlocking even when the phone hides the content of notifications on the locked screen.
+3. A suspended dictation stays one dictation: one text, where what is said after the suspension starts a new paragraph, and two words said on either side of it are never joined in one [utterance][utterance].
+4. While it is suspended, the notification says so and keeps the last words; the gesture that stops it works as when it listens.
+
+Otherwise:
+
+5. The microphone cannot be opened again at the resumption: the dictation stops, its text is made from what was heard, and the product tells them the microphone did not open.
+
 ### Finding the thread
 
 When it goes well:
 
-1. A glance at the phone is enough to read the last words they said, in the dictation's notification: the newest words are always in view, and the older ones make room for them.
+1. A glance at the phone is enough to read the last words they said, in the dictation's notification: the newest words are always in view, and the older ones make room for them. *(11 December)* The notification shows no duration; its buttons suspend or resume, and stop.
 2. On the [locked][lock] screen, the notification shows their words when the phone's own setting shows the content of notifications there, and only that it listens otherwise.
 3. When their text is [rewritten][rewrite] while they speak, what they are reading does not move.
 
@@ -108,15 +127,26 @@ When it goes well:
 When it goes well:
 
 1. The same [gesture][gesture] stops the [dictation][dictation] at once: the last words said before it are in the text, and nothing said after it is.
-2. The whole text, [rewritten][rewrite] when they chose it, is ready for them to [paste][paste] where they want, and the [product][product] tells them so in the phone's notifications. The product puts it nowhere by itself.
+2. *(11 December)* The whole text, [rewritten][rewrite] when they chose it, is put on the phone's clipboard, ready for them to [paste][paste] where they want, unless they turned that off; the product writes it into no field by itself. The dictation's own notification then says, in one line, that the text is copied: no second notification appears, nothing rings, and the notification does not reach a watch.
+3. *(11 December)* The whole text is copied and pastes whole, however long the dictation was: three hours of speech hold.
+4. *(11 December)* When the dictation was stopped from the tile, the quick settings fold away, so that the user sees the notification say the text is copied.
 
 Otherwise:
 
-3. Nothing was said: nothing is made ready, and whatever they had ready to paste before stays ready.
-4. Part of what they said was recorded but could not be [transcribed][transcribe]: the rest is ready, and the product tells them a part is missing.
-5. A rewrite fails: they still get their whole text, without that rewrite, and the product tells them.
-6. The text cannot be made ready: the product tells them, and the text is not lost.
-7. The phone stopped the dictation, because it ended the product, ran out of battery or ran short of room: the next time the product starts, it gives back the text of everything said until then, as said under [Nothing of what they said is lost](#nothing-of-what-they-said-is-lost).
+5. Nothing was said: nothing is made ready, the dictation's notification goes, and whatever they had ready to paste before stays ready.
+6. Part of what they said was recorded but could not be [transcribed][transcribe]: the rest is ready, and the product tells them a part is missing.
+7. A rewrite fails: they still get their whole text, without that rewrite, and the product tells them.
+8. The text cannot be made ready, or the phone refuses to copy it: the product tells them, and the text is not lost.
+9. The phone stopped the dictation, because it ended the product, ran out of battery or ran short of room: the next time the product starts, it gives back the text of everything said until then, as said under [Nothing of what they said is lost](#nothing-of-what-they-said-is-lost).
+
+### The keyboard bar
+
+*(11 December)* When it goes well:
+
+1. Once the user has chosen the [keyboard bar][keyboard-bar] as their keyboard, it shows under the field they type in: no keys, a microphone, and a button back to the keyboard they used before.
+2. The microphone starts the dictation; while the dictation runs, it becomes the stop button in the same place, and the button that [suspends][suspend] it shows beside it. The bar shows the last words, and no duration, no sound level and no word of state.
+3. The dictation goes on when the keyboard folds, when the user switches to another keyboard, leaves the application or [locks][lock] the phone; when the bar shows again, it shows the dictation as it stands.
+4. The product never chooses its keyboard for the user. While another keyboard is chosen, the bar does not run and loads nothing.
 
 ### Choosing the rewriting
 
@@ -164,13 +194,14 @@ The rule of Deckle's spec on the [fold][fold] that holds the steps is left out: 
 1. A dictation's sound is not something the user keeps: it exists on the phone only so that nothing is lost until its text is given back. The product offers no list of past dictations and no way to listen to one again.
 2. Turning a recording the user already has into text is another goal, which Deckle serves on the computer; this one starts from the user's voice.
 3. While another use holds the microphone, what the user says is not heard: Android gives the dictation silence, and no answer can bring those words back.
+4. *(11 December)* Android carries a copied text from one application to another in one transfer, of about a million bytes. Measured on the emulator: 521,189 characters, nine hours of speech, copy and come back whole; 1,042,379 characters are refused. Past that ceiling the product says the copy was refused, and the text stays in the application.
 
 ## Open
 
-1. **Which gesture starts and stops a dictation from anywhere on the phone, locked screen included?** Options: a tile of the quick settings, which the user reaches by pulling down from the top of any screen, locked or not, and which starts and stops with the same touch; a button of a headset; the assistant gesture. Recommended: the tile, because it is the one gesture that is the same from every screen and needs no extra device; the notification's stop button stays as a second way to stop. Built today: a button in the application, and a stop button in the notification. Depends on it: starting without opening the application.
-2. **Where is the speech transcribed and the text rewritten: on the phone only, on a machine of the user's own, or either?** Recommended: on the phone, so that a dictation in the car needs no network; a machine of the user's own only if the measures of the phone show it cannot keep up with speech. Built today: nothing is transcribed. Depends on it: the transcription and the rewriting.
-3. **On the phone, are speech models allowed in 8-bit form, against Deckle's rule of BF16, FP16 or FP32?** Recommended: Deckle's rule, FP16, unless the measure of the 8-bit form in French shows no loss in the text; that measure is a task of its own. Built today: no model yet. Depends on it: the size of the model the phone carries, and whether question 2 can be answered by the phone.
-4. **Which phone does the user carry every day: the Pixel 6a under GrapheneOS, or the OnePlus 12?** Built today: an application for Android 14 and later, which runs on both. Depends on it: the phone the first trials run on, and the size of model it can carry.
+1. **Which gesture starts and stops a dictation from anywhere on the phone, locked screen included?** Options: a tile of the quick settings, which the user reaches by pulling down from the top of any screen, locked or not, and which starts and stops with the same touch; a button of a headset; the assistant gesture. Recommended: the tile, because it is the one gesture that is the same from every screen and needs no extra device; the notification's stop button stays as a second way to stop. Built today *(11 December)*: the tile, a button in the application, the [keyboard bar][keyboard-bar], and the notification's buttons, which suspend, resume and stop. Depends on it: starting without opening the application.
+2. **Where is the speech transcribed and the text rewritten: on the phone only, on a machine of the user's own, or either?** Recommended: on the phone, so that a dictation in the car needs no network; a machine of the user's own only if the measures of the phone show it cannot keep up with speech. Built today *(11 December)*: the speech is transcribed on the phone's processor, utterance by utterance; nothing is rewritten. Depends on it: the transcription and the rewriting.
+3. **On the phone, are speech models allowed in 8-bit form, against Deckle's rule of BF16, FP16 or FP32?** Recommended: Deckle's rule, FP16, unless the measure of the 8-bit form in French shows no loss in the text; that measure is a task of its own. Built today *(11 December)*: the encoder in FP16, the decoder in FP32. Depends on it: the size of the model the phone carries, and whether question 2 can be answered by the phone.
+4. **Which phone does the user carry every day: the Pixel 6a under GrapheneOS, or the OnePlus 12?** Built today: an application for Android 14 and later, which runs on both; *(11 December)* the one installed is on the OnePlus 12. Depends on it: the phone the first trials run on, and the size of model it can carry.
 
 [deckle-spec]: ../../../deckle/specs/dictation/deckle-dictation.md
 [rules]: ../../../deckle/specs/deckle.rules.md
@@ -197,3 +228,5 @@ The rule of Deckle's spec on the [fold][fold] that holds the steps is left out: 
 [subject]: ../../../deckle/specs/dictation/GLOSSARY.md#subject
 [utterance]: ../../../deckle/specs/dictation/GLOSSARY.md#utterance
 [voice]: ../../../deckle/specs/dictation/GLOSSARY.md#voice
+[suspend]: ../GLOSSARY.md#suspend
+[keyboard-bar]: ../GLOSSARY.md#keyboard-bar

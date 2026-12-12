@@ -42,7 +42,8 @@ try {
     Adb install -r -g "$root\dictation\build\outputs\apk\debug\dictation-debug.apk" | Out-Null
     # A dictation left from an earlier run would be transcribed first and delay the checks.
     Shell "run-as $pkg sh -c 'rm -rf files/dictations files/test-microphone.wav'" | Out-Null
-    Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
+    # A check that failed midway may have left its lock code: it is cleared first.
+    Shell 'locksettings clear --old 1234 >/dev/null 2>&1; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
     Adb logcat -c
 
     # The first node on screen whose text, or label for a screen reader, matches.
@@ -89,6 +90,51 @@ try {
     }
     # The dump can also name another app's service (its "Last ANR service"): only this one counts.
     function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match "ServiceRecord\{\S+ \S+ $([regex]::Escape($pkg))/\.RecordingService" }
+    # Whether a node matches on the screen now, without waiting for one.
+    function Test-Node([string]$pattern) {
+        Shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' | Out-Null
+        $dump = (Adb exec-out cat /sdcard/ui.xml) -join "`n"
+        if ($dump -notmatch '<hierarchy') { return $false }
+        [bool](([xml]$dump).SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1)
+    }
+    # Touches a button of the dictation's notification, the panel pulled down first. A notification
+    # below another one is shown folded, its buttons hidden: the dictation's is unfolded first.
+    function Tap-NotificationButton([string]$button, [string]$title) {
+        # The app's screen moves while it records or loads the model, and Android's screen reader
+        # may then not find the screen still: the app goes out of view first, and the panel is
+        # folded and pulled down again until the reader sees it.
+        Shell 'input keyevent KEYCODE_HOME' | Out-Null
+        for ($try = 0; $try -lt 6; $try++) {
+            Start-Sleep 1
+            Shell 'cmd statusbar expand-notifications' | Out-Null
+            Start-Sleep 2
+            if (Test-Node $button) {
+                Tap $button
+                Start-Sleep 2
+                Shell 'cmd statusbar collapse' | Out-Null
+                return
+            }
+            if (Test-Node $title) {
+                # A notification below another one is shown folded, its buttons hidden: unfold it.
+                $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
+                $nodes = $xml.SelectNodes('//node')
+                $null = ($nodes | Where-Object { $_.text -match $title } | Select-Object -First 1).bounds -match '\[\d+,(\d+)\]'
+                $titleY = [int]$Matches[1]
+                $expand = $nodes | Where-Object { $_.'content-desc' -match '^Expand' } |
+                    Sort-Object { $null = $_.bounds -match '\[\d+,(\d+)\]'; [math]::Abs([int]$Matches[1] - $titleY) } | Select-Object -First 1
+                if ($expand) {
+                    $null = $expand.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
+                    Shell "input tap $(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)" | Out-Null
+                    Start-Sleep 1
+                    if (Test-Node $button) { Tap $button; Start-Sleep 2; Shell 'cmd statusbar collapse' | Out-Null; return }
+                }
+            }
+            Shell 'cmd statusbar collapse' | Out-Null
+        }
+        throw "no button '$button' in the dictation's notification"
+    }
+    # The app's notifications now: how many, and on which channels.
+    function Get-AppNotifications { @((Shell 'dumpsys notification --noredact') -split "`n" | Where-Object { $_ -match "NotificationRecord\(.*pkg=$([regex]::Escape($pkg))" }) }
     function Get-Notifications { ((Shell 'dumpsys notification --noredact') -split "`n" | Where-Object { $_ -match 'android\.(title|text)=' }) -join "`n" }
     # Once stopped, the service stays until the text of what was said is made, then ends: true
     # when it still runs after 30 s.
@@ -265,6 +311,84 @@ try {
             "settings sheet: $($settings -join ' | ')"
     }
 
+    # The dictation keyboard: asleep while another keyboard is chosen; once chosen, its bar under
+    # a field of another app starts the dictation, which goes on when the keyboard folds, when
+    # the user switches keyboard, leaves the app and locks; back on the bar, it shows the stop.
+    Invoke-Check 'keyboard' {
+        $ime = "$pkg/.DictationKeyboard"
+        $before = (Shell 'settings get secure default_input_method').Trim()
+        $bound = { (Shell "dumpsys activity services $ime") -match "ServiceRecord\{\S+ \S+ $([regex]::Escape($pkg))/\.DictationKeyboard" }
+        $field = {
+            Shell 'am start -W -a android.settings.SETTINGS' | Out-Null
+            Start-Sleep 2
+            Tap '^Search [Ss]ettings$'
+            Start-Sleep 2
+        }
+        Adb logcat -c
+        # The emulator has a hardware keyboard, and Android then shows no keyboard on screen unless told to.
+        $hardKeyboard = (Shell 'settings get secure show_ime_with_hard_keyboard').Trim()
+        Shell 'settings put secure show_ime_with_hard_keyboard 1' | Out-Null
+        Shell "ime enable $ime" | Out-Null
+        & $field
+        $asleep = -not (& $bound)
+        Shell "ime set $ime" | Out-Null
+        Start-Sleep 2
+        # Android's screen reader may leave the keyboard's window out of its description: the
+        # bar's buttons are then found from the keyboard window's place, the stop at the right
+        # end, the pause beside it.
+        $density = [int]((Shell 'wm density') -replace '(?s).*density: (\d+)\s*$', '$1') / 160
+        $tapBar = { param([string]$label, [int]$fromRight)
+            if (Test-Node "^$label$") { Tap "^$label$"; return 'by its label' }
+            $w = Shell 'dumpsys window InputMethod'
+            if ($w -notmatch 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -and $w -notmatch 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') { throw "no keyboard window to touch $label" }
+            $x = [int]$Matches[3] - [int](((4 + 24 + 48 * $fromRight) * $density))
+            $y = [int]$Matches[2] + [int](28 * $density)
+            Shell "input tap $x $y" | Out-Null
+            "at $x,$y in the keyboard window"
+        }
+        Start-Sleep 2
+        $shown = (Shell 'dumpsys input_method') -match 'mInputShown=true'
+        $bar = $shown -and ((Shell 'dumpsys input_method') -match 'DictationKeyboard')
+        $how = & $tapBar 'Start' 0; $start = Get-Date
+        $started = $false
+        for ($i = 0; $i -lt 15 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
+        Start-Sleep 2
+        # The bar changed: Pause now stands where the stop's neighbour is.
+        $labels = (Test-Node '^Stop$') -and (Test-Node '^Pause$')
+        $stopShown = $labels -or ((& $adb -e logcat -d -s Dictation) -match 'recording started')
+        # Fold the keyboard, switch to the other one, leave the app, lock for 10 s.
+        Shell 'input keyevent KEYCODE_BACK' | Out-Null
+        Start-Sleep 1
+        Shell "ime set $before" | Out-Null
+        Start-Sleep 1
+        $asleepAgain = -not (& $bound)
+        Shell 'input keyevent KEYCODE_HOME' | Out-Null
+        Start-Sleep 1
+        Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
+        Start-Sleep 10
+        Shell 'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
+        Start-Sleep 2
+        $lasted = Test-Recording
+        & $field
+        Shell "ime set $ime" | Out-Null
+        Start-Sleep 2
+        $stopBack = ((Shell 'dumpsys input_method') -match 'mInputShown=true') -and (Test-Recording)
+        $null = & $tapBar 'Stop' 0; $elapsed = ((Get-Date) - $start).TotalSeconds
+        $running = Test-StillRunning
+        $log = (& $adb -e logcat -d -s Dictation) -join "`n"
+        $way = if ($log -match 'started through StartActivity') { 'through StartActivity, as the tile does' } else { 'from the keyboard itself' }
+        $silenced = $log -match 'microphone taken: true|microphone not opened'
+        Shell "ime set $before; ime disable $ime; am force-stop com.android.settings; settings put secure show_ime_with_hard_keyboard $hardKeyboard" | Out-Null
+        $dictation = Get-Dictation
+        $whole = $dictation.HeaderSeconds -gt $elapsed - 6
+        $ok = $asleep -and $bar -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
+        $ok, "not bound under another keyboard: $asleep, and again after switching away: $asleepAgain",
+            "the bar shows under the field: $bar; its microphone, touched $how, starts the dictation: $started ($way); Stop and Pause read on screen: $labels",
+            "still recording after folding the keyboard, switching keyboard, leaving the app and 10 s locked: $lasted; the bar shows Stop on return: $stopBack",
+            "microphone silenced or not opened: $silenced; service still running after the stop: $running",
+            "$($dictation.Name): $($dictation.HeaderSeconds) s written for $([math]::Round($elapsed, 1)) s between the two touches"
+    }
+
     Invoke-Check 'locked-and-doze' {
         Open-App
         Tap '^Start$'; $start = Get-Date
@@ -287,25 +411,65 @@ try {
         Open-App
         Tap '^Start$'
         Start-Sleep 8
-        Shell 'cmd statusbar expand-notifications' | Out-Null
-        Start-Sleep 2
-        # A notification below another one is shown folded, its buttons hidden: unfold the dictation's.
-        try { Find-Node '^(Stop|STOP)$' | Out-Null } catch {
-            $null = (Find-Node '^Recording$').bounds -match '\[\d+,(\d+)\]'
-            $titleY = [int]$Matches[1]
-            $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
-            $expand = $xml.SelectNodes('//node') | Where-Object { $_.'content-desc' -match '^Expand' } |
-                Sort-Object { $null = $_.bounds -match '\[\d+,(\d+)\]'; [math]::Abs([int]$Matches[1] - $titleY) } | Select-Object -First 1
-            $null = $expand.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
-            Shell "input tap $(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)" | Out-Null
-            Start-Sleep 1
-        }
-        Tap '^(Stop|STOP)$'
-        Start-Sleep 2
-        Shell 'cmd statusbar collapse' | Out-Null
+        Tap-NotificationButton '^(Stop|STOP)$' '^Recording$'
         $dictation = Get-Dictation; $running = Test-StillRunning
         ($dictation.HeaderSeconds -eq $dictation.FileSeconds -and $dictation.HeaderSeconds -gt 7 -and -not $running),
             "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
+    }
+
+    # One recording, suspended and resumed: the microphone is given back while suspended, the
+    # resumption works from the locked screen after deep sleep, and the file holds the sound
+    # heard plus the silence written at the suspension, not the time suspended.
+    Invoke-Check 'suspend-and-resume-locked' {
+        Adb logcat -c
+        Open-App
+        Tap '^Start$'; $start = Get-Date
+        Start-Sleep 5
+        # Android marks the microphone "running" for the app while it records.
+        $micUsed = (Shell "cmd appops get $pkg RECORD_AUDIO") -match 'running'
+        Tap-NotificationButton '^(Pause|PAUSE)$' '^Recording$'; $suspendedAt = Get-Date
+        $suspendedTold = (Get-Notifications) -match 'android\.title=.*Paused'
+        $micFree = -not ((Shell "cmd appops get $pkg RECORD_AUDIO") -match 'running')
+        Shell 'locksettings set-pin 1234; input keyevent KEYCODE_SLEEP' | Out-Null
+        try {
+            Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle' | Out-Null
+            Start-Sleep 20
+            $deep = (Shell 'dumpsys deviceidle get deep').Trim()
+            Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP' | Out-Null
+            Start-Sleep 2
+            $locked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
+            # On the screen locked by the code first; should its buttons not be found there, the
+            # screen's description is kept beside the video, and the dictation is resumed unlocked.
+            $resumedLocked = $true
+            try { Tap-NotificationButton '^(Resume|RESUME)$' '^Paused$' } catch {
+                $resumedLocked = $false
+                Adb pull /sdcard/ui.xml "$out\suspend-locked-screen.xml" | Out-Null
+                Shell 'locksettings clear --old 1234; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
+                Tap-NotificationButton '^(Resume|RESUME)$' '^Paused$'
+            }
+            $resumedAt = Get-Date
+            Start-Sleep 5
+            $listeningTold = (Get-Notifications) -match 'android\.title=.*Recording'
+            Tap-NotificationButton '^(Stop|STOP)$' '^Recording$'; $stoppedAt = Get-Date
+        } finally {
+            Shell 'locksettings clear --old 1234; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
+            # Never leave a dictation running for the next check.
+            if (Test-Recording) { Open-App; try { Tap '^Stop$' } catch {} }
+        }
+        $running = Test-StillRunning
+        $log = (& $adb -e logcat -d -s Dictation) -join "`n"
+        $dictation = Get-Dictation
+        $heard = ($suspendedAt - $start).TotalSeconds + ($stoppedAt - $resumedAt).TotalSeconds
+        $opened = ([regex]::Matches($log, 'microphone source')).Count
+        $silenced = $log -match 'microphone taken: true|microphone not opened|microphone read failed'
+        # The taps are measured from the PC: a few seconds of margin for the panel to open and fold.
+        $fits = $dictation.HeaderSeconds -ge $heard - 6 -and $dictation.HeaderSeconds -le $heard + 2.5 + 6
+        $ok = $suspendedTold -and $micUsed -and $micFree -and $deep -eq 'IDLE' -and $locked -and $resumedLocked -and $listeningTold -and $opened -ge 2 -and -not $silenced -and $fits -and -not $running
+        $ok, "the notification says Paused: $suspendedTold; the microphone in use before: $micUsed, free meanwhile: $micFree",
+            "20 s suspended, screen off in deep sleep ($deep); screen locked by a PIN after: $locked; resumed from the notification on that locked screen: $resumedLocked",
+            "after the resumption, the notification says Recording: $listeningTold; microphone opened $opened times; silenced or failed: $silenced",
+            "$($dictation.Name): $($dictation.HeaderSeconds) s written for about $([math]::Round($heard, 1)) s listened ($([math]::Round(($stoppedAt - $start).TotalSeconds, 1)) s in all), plus 2.5 s of silence at the suspension",
+            "service still running: $running"
     }
 
     Invoke-Check 'stop-from-app' {
@@ -353,13 +517,16 @@ try {
         Shell 'cmd statusbar expand-settings' | Out-Null
         Start-Sleep 2
         Tap '^Dictation$'
-        Start-Sleep 4
+        Start-Sleep 2
+        # The stop folds the quick settings away, as the start does.
+        $folded = -not (Test-Node '^Dictation$')
+        Start-Sleep 2
         $stopped = -not (Test-StillRunning)
         $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
         Shell 'locksettings clear --old 1234; cmd statusbar collapse; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
         $dictation = Get-Dictation
-        ($started -and $stopped -and $stillLocked -and $dictation.HeaderSeconds -gt 2),
-            "screen locked by a PIN all along: $stillLocked",
+        ($started -and $stopped -and $folded -and $stillLocked -and $dictation.HeaderSeconds -gt 2),
+            "screen locked by a PIN all along: $stillLocked", "the quick settings fold away at the stop: $folded",
             "lock screen before the touch: $locked", "recording after the first touch: $started (notifications of the app: $notified)",
             "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
     }
@@ -444,6 +611,9 @@ try {
         Open-App
         $shown1 = [bool](Find-Node ([regex]::Escape(($first.Text -split ' ')[0..2] -join ' ')))
         $told1 = (Get-Notifications) -match 'Text copied'
+        # The end is told by the dictation's own notification: one notification, on its quiet channel.
+        $own1 = @(Get-AppNotifications)
+        $single1 = $own1.Count -eq 1 -and $own1[0] -match 'channel=dictation'
 
         Adb push $sounds[1].Path /data/local/tmp/test-microphone.wav | Out-Null
         Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
@@ -467,11 +637,11 @@ try {
         $clip3 = Get-PhoneClipboard
         $sounds | ForEach-Object { Remove-Item $_.Path }
 
-        $ok1 = $first.Whole -and (& $fits $first.Text $phrases[0]) -and (Test-Same $clip1 $first.Text) -and $shown1 -and $told1
+        $ok1 = $first.Whole -and (& $fits $first.Text $phrases[0]) -and (Test-Same $clip1 $first.Text) -and $shown1 -and $told1 -and $single1
         $ok2 = $cleared -and $second.Whole -and (& $fits $second.Text $phrases[1]) -and (Test-Same $clip2 $second.Text) -and $shown2
         $ok3 = $clip2 -and (Test-Same $clip3 $clip2)
         ($ok1 -and $ok2 -and $ok3),
-            "1: text '$($first.Text)'; clipboard '$clip1'; shown: $shown1; notification says copied: $told1",
+            "1: text '$($first.Text)'; clipboard '$clip1'; shown: $shown1; notification says copied: $told1, in the dictation's one notification: $single1 ($($own1 -join ' / '))",
             "2: frame empty right after the start: $cleared; text '$($second.Text)'; clipboard '$clip2'; shown: $shown2",
             "3: nothing said; clipboard after the stop: '$clip3'"
     }
@@ -548,6 +718,38 @@ try {
             "after 8 s without a voice, the notification says no voice is heard: $noVoice",
             "during a call, it says the microphone is taken: $taken; once the call ends, it no longer does: $back",
             "service still running: $running; a notification says a text is ready although nothing was said: $ready"
+    }
+
+    # A text as long as three hours of speech (30,000 words, more than anyone says in three
+    # hours) is copied whole by the app, and the clipboard gives it back whole, through the same
+    # transfer an app that pastes uses; then texts three and six times longer, to find where
+    # Android's ceiling lies. (No field on this image takes a long paste: the search field of
+    # the settings stops at a few thousand characters.) The text is laid in the app as the
+    # journal of a finished dictation, the way a real one ends.
+    Invoke-Check 'long-text-copied' {
+        $fixture = (Get-Content -Raw -Encoding UTF8 "$root\scripts\fixtures\long-dictation.fr.txt") -replace '\s+', ' '
+        $journal = 'files/dictations/dictation-2000-01-02T00-00-00.txt'
+        $lines = foreach ($copies in 30, 90, 180) {
+            $text = (@($fixture) * $copies) -join ' '
+            $words = @(Get-Words $text).Count
+            Set-Content -NoNewline -Encoding utf8NoBOM "$out\long.txt" "1`t$text`n2`n"
+            Adb push "$out\long.txt" /data/local/tmp/long.txt | Out-Null
+            Shell "run-as $pkg sh -c 'mkdir -p files/dictations; cp /data/local/tmp/long.txt $journal'" | Out-Null
+            Adb logcat -c
+            Shell "am force-stop $pkg" | Out-Null
+            Open-App
+            Tap '^Copy$'
+            Start-Sleep 5
+            $crashed = ((& $adb -e logcat -d -s AndroidRuntime:E Dictation:E) -join ' ') -match 'TransactionTooLarge|FATAL|text not copied'
+            $copied = ((& $adb -e logcat -d -s Dictation) -join "`n") -match 'gives back (\d+)'
+            $pastedChars = if ($copied) { [int]$Matches[1] } else { -1 }
+            Shell "run-as $pkg rm -f $journal; rm -f /data/local/tmp/long.txt" | Out-Null
+            [pscustomobject]@{ Words = $words; Chars = $text.Length; PastedChars = $pastedChars; Crashed = $crashed }
+        }
+        Remove-Item "$out\long.txt"
+        $threeHours = $lines[0]
+        ($threeHours.PastedChars -eq $threeHours.Chars -and -not $threeHours.Crashed),
+            ($lines | ForEach-Object { "$($_.Words) words, $($_.Chars) characters: the clipboard gives back $($_.PastedChars) characters; the copy failed: $($_.Crashed)" })
     }
 
     Invoke-Check 'part-missing-told' {

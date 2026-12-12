@@ -3,6 +3,9 @@
     <string name="app_name">Dictation</string>
     <string name="start">Start</string>
     <string name="stop">Stop</string>
+    <!-- Suspends a dictation: the button says "Pause", the word everyone knows on a button; the spec says "suspend". -->
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
     <string name="copy">Copy</string>
     <string name="clear">Clear</string>
     <string name="settings">Settings</string>
@@ -47,15 +50,20 @@
     <string name="channel_name">Recording</string>
     <string name="notification_title">Recording</string>
     <string name="notification_text">Transcribing as you speak.</string>
+    <string name="notification_title_suspended">Paused</string>
+    <string name="notification_suspended">The microphone is off until you resume.</string>
     <string name="notification_title_transcribing">Transcribing</string>
     <string name="notification_transcribing">Finishing your text.</string>
+    <string name="keyboard_name">Dictation keyboard</string>
+    <string name="keyboard_back">Other keyboard</string>
     <string name="tile_idle">Tap to dictate</string>
     <string name="tile_recording">Recording</string>
+    <string name="tile_suspended">Paused</string>
 
-    <string name="ready_channel_name">Text ready</string>
     <string name="copied_title">Text copied</string>
     <string name="ready_title">Text ready</string>
     <string name="ready_text">Open Dictation to copy it.</string>
+    <string name="copy_failed">Android didn\'t let this text be copied.</string>
     <string name="copy_refused">Android didn\'t let it be copied: open Dictation to copy it.</string>
     <string name="ready_recovered">The text of the stopped dictation is back.</string>
     <string name="ready_part_title">Text ready, except a part</string>

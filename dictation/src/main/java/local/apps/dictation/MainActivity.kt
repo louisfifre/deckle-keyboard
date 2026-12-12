@@ -32,8 +32,8 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.Brush
 import java.text.NumberFormat
-import kotlin.math.max
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
         val live = remember { Live() }
         if (recording || transcribing) {
             LaunchedEffect(Unit) {
-                try { follow(live) } finally { live.level = 0f; live.edge = 0f; live.working = false }
+                try { follow(live) } finally { live.level = 0f; live.rise = 0f; live.top = 0f; live.working = false }
             }
         }
 
@@ -180,18 +180,21 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 // The frame takes the whole screen above the toolbar. Its text scrolls inside it: it is
                 // a plain surface, not a card, because a card must not scroll inside on a phone.
-                // Its edge follows the voice, and stays marked, breathing, while words said wait for
-                // their text: the user sees the utterance go through. It is read at drawing time
-                // only, so that the screen does not recompose at each of its frames.
+                // Its edge tells that a sentence is on its way: once the voice stops, it fills from the
+                // bottom up while the silence that ends a sentence runs, reaches the top when the
+                // sentence goes to the model, and breathes until its text is written. It is read at
+                // drawing time only, so that the screen does not recompose at each of its frames.
                 val shape = MaterialTheme.shapes.large
                 val edgeColor = MaterialTheme.colorScheme.primary
                 Surface(
                     Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM)
                         .drawWithContent {
                             drawContent()
-                            if (live.edge > 0.01f) {
-                                val width = EDGE_WIDTH.toPx() * (1 + live.level)
-                                drawOutline(shape.createOutline(size, layoutDirection, this), edgeColor, live.edge, Stroke(width))
+                            val rise = live.rise
+                            if (rise > 0.01f) {
+                                val above = edgeColor.copy(alpha = live.top)
+                                val brush = Brush.verticalGradient(0f to above, (1f - rise) to above, 1f to edgeColor)
+                                drawOutline(shape.createOutline(size, layoutDirection, this), brush, style = Stroke(EDGE_WIDTH.toPx()))
                             }
                         },
                     shape = shape,
@@ -339,8 +342,10 @@ class MainActivity : ComponentActivity() {
         var level by mutableFloatStateOf(0f)
         var phase by mutableFloatStateOf(0f)
         var working by mutableStateOf(false)
-        /** How marked the frame's edge is, from 0 (not at all) to 1. */
-        var edge by mutableFloatStateOf(0f)
+        /** How far up the frame's edge is filled, from 0 (not at all) to 1 (to the top). */
+        var rise by mutableFloatStateOf(0f)
+        /** The opacity of the edge above its fill: breathing once it is full, 0 before. */
+        var top by mutableFloatStateOf(0f)
     }
 
     /**
@@ -349,8 +354,11 @@ class MainActivity : ComponentActivity() {
      */
     private suspend fun follow(live: Live) {
         val still = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val waitMs = Settings.sentenceEnd.value(this).toFloat()
         val first = withFrameNanos { it }
         var last = first
+        // When the voice stopped after words that have no text yet; 0 while it speaks or nothing waits.
+        var quietSince = 0L
         while (true) {
             withFrameNanos { now ->
                 val heard = RecordingService.level
@@ -361,8 +369,15 @@ class MainActivity : ComponentActivity() {
                 val working = since != 0L && SystemClock.elapsedRealtime() - since >= WORKING_AFTER_MS
                 live.working = working
                 val breath = if (still) EDGE_HELD else EDGE_HELD + EDGE_BREATH * sin(2 * PI.toFloat() * (now - first) / 1e9f / BREATH_SECONDS)
-                val edge = if (RecordingService.holdsVoice || working) max(live.level, breath) else live.level
-                live.edge = if (still) edge else live.edge + (edge - live.edge) * FOLLOW
+                quietSince = if (RecordingService.holdsVoice && live.level < HEARD) quietSince.takeIf { it != 0L } ?: now else 0L
+                val rise = when {
+                    working -> 1f
+                    quietSince != 0L -> ((now - quietSince) / 1e6f / waitMs).coerceAtMost(1f)
+                    else -> 0f
+                }
+                // It fills at the pace of the silence and empties smoothly once the text is written.
+                live.rise = if (still || rise >= live.rise) rise else live.rise + (rise - live.rise) * FOLLOW
+                live.top = if (rise >= 1f) breath else 0f
             }
         }
     }
@@ -543,9 +558,9 @@ class MainActivity : ComponentActivity() {
         const val WORKING_AFTER_MS = 200L
         /** From this level on, the line says to a screen reader that a voice is heard. */
         const val HEARD = 0.1f
-        /** The frame's edge at rest, before the voice thickens it. */
-        val EDGE_WIDTH = 2.dp
-        /** How marked the edge stays while words wait for their text, and how far it breathes around that. */
+        /** The frame's edge, while a sentence is on its way. */
+        val EDGE_WIDTH = 3.dp
+        /** The opacity of the full edge's upper part while the text is made, and how far it breathes around that. */
         const val EDGE_HELD = 0.45f
         const val EDGE_BREATH = 0.2f
         const val BREATH_SECONDS = 1.2f

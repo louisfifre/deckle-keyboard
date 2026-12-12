@@ -156,6 +156,17 @@ impl Transcriber {
         self.whole
     }
 
+    /// Short spans end after `wait_ms` of silence (see `Segmenter::with_wait`). Called before the
+    /// first step: it starts the cutting afresh.
+    pub fn set_wait(&mut self, wait_ms: u32) {
+        self.segmenter = Segmenter::with_wait(wait_ms);
+    }
+
+    /// Whether words were heard in the sound read so far that have no text yet.
+    pub fn holds_voice(&self) -> bool {
+        self.segmenter.holds_voice()
+    }
+
     /// Reads the sound written since the last step, and transcribes each utterance it ends.
     /// `ended` says the sound is complete: its last utterance is then transcribed too, and the
     /// text marked whole.

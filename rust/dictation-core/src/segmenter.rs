@@ -36,11 +36,14 @@ pub const MARGIN_FRAMES: u64 = 6; // 300 ms
 /// A span shorter than this in voiced frames is a click, not a word.
 const MIN_VOICED_FRAMES: u64 = 2;
 
-/// The silence that ends a span depends on how long the span already is: a short one waits
-/// 2 s, so that a hesitation never splits a sentence; past 15 s, the wait shrinks to 0.5 s at
-/// 28 s, so that the span ends at the next breath before it reaches the longest one.
-const LONG_WAIT_FRAMES: u64 = 2 * FRAMES_PER_SECOND;
+/// The silence that ends a span depends on how long the span already is: a short one waits the
+/// user's choice (2 s unless told), so that a hesitation does not split a sentence; past 15 s,
+/// the wait shrinks to 0.5 s at 28 s, so that the span ends at the next breath before it reaches
+/// the longest one. A shorter wait gives the text sooner and splits more hesitations.
+pub const DEFAULT_WAIT_MS: u32 = 2000;
 const SHORT_WAIT_FRAMES: u64 = FRAMES_PER_SECOND / 2;
+/// The silence after which the next span begins after a pause, whatever the wait.
+const PAUSE_FRAMES: u64 = 2 * FRAMES_PER_SECOND;
 const SHRINK_FROM_FRAMES: u64 = 15 * FRAMES_PER_SECOND;
 const SHRINK_TO_FRAMES: u64 = 28 * FRAMES_PER_SECOND;
 
@@ -79,15 +82,30 @@ pub struct Segmenter {
     /// The last voiced frame of the last span given back.
     last_voiced: Option<u64>,
     heard: bool,
+    /// The silence, in frames, that ends a short span.
+    wait: u64,
 }
 
 impl Default for Segmenter {
     fn default() -> Self {
-        Segmenter { levels: VecDeque::with_capacity(BACKGROUND_FRAMES), next: 0, free_from: 0, open: None, last_voiced: None, heard: false }
+        Segmenter {
+            levels: VecDeque::with_capacity(BACKGROUND_FRAMES),
+            next: 0,
+            free_from: 0,
+            open: None,
+            last_voiced: None,
+            heard: false,
+            wait: u64::from(DEFAULT_WAIT_MS / FRAME_MS),
+        }
     }
 }
 
 impl Segmenter {
+    /// A segmenter whose short spans end after `wait_ms` of silence, at least one frame.
+    pub fn with_wait(wait_ms: u32) -> Segmenter {
+        Segmenter { wait: u64::from(wait_ms / FRAME_MS).max(1), ..Segmenter::default() }
+    }
+
     /// The level of a frame of 16-bit samples, in dB below full scale.
     pub fn level_db(samples: &[i16]) -> f32 {
         if samples.is_empty() {
@@ -127,7 +145,7 @@ impl Segmenter {
         let Some(open) = &mut self.open else {
             if voiced {
                 let start = frame.saturating_sub(MARGIN_FRAMES).max(self.free_from);
-                let pause = self.last_voiced.is_some_and(|last| frame - last > LONG_WAIT_FRAMES);
+                let pause = self.last_voiced.is_some_and(|last| frame - last > PAUSE_FRAMES);
                 self.open = Some(Open { start, last_voiced: frame, voiced: 1, pause });
             }
             return None;
@@ -138,7 +156,7 @@ impl Segmenter {
             self.heard |= open.voiced >= MIN_VOICED_FRAMES;
         }
         let speech = open.last_voiced + 1 - open.start;
-        if frame - open.last_voiced >= wait_for(speech) {
+        if frame - open.last_voiced >= wait_for(speech, self.wait) {
             return self.close(frame + 1);
         }
         if frame + 1 - open.start >= MAX_SPAN_FRAMES {
@@ -149,6 +167,11 @@ impl Segmenter {
 
     pub fn heard_voice(&self) -> bool {
         self.heard
+    }
+
+    /// Whether voice was pushed that no span given back holds yet: words said, not yet sent.
+    pub fn holds_voice(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.voiced >= MIN_VOICED_FRAMES)
     }
 
     /// Ends the open span with what was pushed so far, at the end of the sound.
@@ -213,14 +236,15 @@ impl Segmenter {
     }
 }
 
-/// The silence, in frames, that ends a span holding `speech` frames up to its last voiced one.
-fn wait_for(speech: u64) -> u64 {
-    if speech <= SHRINK_FROM_FRAMES {
-        return LONG_WAIT_FRAMES;
+/// The silence, in frames, that ends a span holding `speech` frames up to its last voiced one,
+/// when a short span waits `wait` frames.
+fn wait_for(speech: u64, wait: u64) -> u64 {
+    if speech <= SHRINK_FROM_FRAMES || wait <= SHORT_WAIT_FRAMES {
+        return wait;
     }
     if speech >= SHRINK_TO_FRAMES {
         return SHORT_WAIT_FRAMES;
     }
     let done = (speech - SHRINK_FROM_FRAMES) as f64 / (SHRINK_TO_FRAMES - SHRINK_FROM_FRAMES) as f64;
-    (LONG_WAIT_FRAMES as f64 - (LONG_WAIT_FRAMES - SHORT_WAIT_FRAMES) as f64 * done).round() as u64
+    (wait as f64 - (wait - SHORT_WAIT_FRAMES) as f64 * done).round() as u64
 }

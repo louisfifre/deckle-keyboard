@@ -34,6 +34,7 @@ android {
 
     sourceSets["main"].jniLibs.directories.add("build/rustJniLibs")
     sourceSets["main"].jniLibs.directories.add("build/emulatorOnnxRuntime")
+    sourceSets["main"].assets.directories.add("build/qualcommNotice")
 
     // The native libraries are written out at install, not read from inside the APK: the AI
     // chip loads its part of Qualcomm's runtime (the "skel" libraries) by file path, from the
@@ -46,6 +47,10 @@ android {
 // for arm64 only. The emulator (x86_64) takes the plain build's library, copied beside the Rust core.
 val onnxRuntime = "1.29.0"
 val emulatorOnnxRuntime: Configuration by configurations.creating
+// Qualcomm's runtime again, only to read its notice and license out of its archive: its terms
+// forbid removing them, and the APK packaging leaves them behind. The version is the one
+// onnxruntime-android-qnn depends on: raise the two together.
+val qualcommRuntime: Configuration by configurations.creating
 
 
 dependencies {
@@ -54,6 +59,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:$onnxRuntime")
     emulatorOnnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntime@aar")
+    qualcommRuntime("com.qualcomm.qti:qnn-runtime:2.42.0@aar")
 }
 
 // The Rust core (rust/dictation-android) is built for each ABI the APK carries, with the NDK's
@@ -84,4 +90,9 @@ val copyEmulatorOnnxRuntime = tasks.register<Copy>("copyEmulatorOnnxRuntime") {
     into(layout.buildDirectory.dir("emulatorOnnxRuntime/x86_64"))
 }
 buildRust { dependsOn(copyEmulatorOnnxRuntime) }
+val copyQualcommNotice = tasks.register<Copy>("copyQualcommNotice") {
+    from(zipTree(qualcommRuntime.singleFile)) { include("NOTICE.txt", "LICENSE.pdf") }
+    into(layout.buildDirectory.dir("qualcommNotice/licenses/qualcomm"))
+}
+buildRust { dependsOn(copyQualcommNotice) }
 tasks.named("preBuild") { dependsOn(buildRust) }

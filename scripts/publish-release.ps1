@@ -75,15 +75,17 @@ $buildTools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Sort-Obj
 $certificate = & (Join-Path $buildTools.FullName 'apksigner.bat') verify --print-certs $apk; Invoke-Native 'apksigner verify'
 $signer = ($certificate | Select-String 'certificate SHA-256 digest: (\w+)' | Select-Object -First 1).Matches.Groups[1].Value
 if ($signer -ne $expectedSigner) { throw "The APK is signed by the key $signer, not by the key of the installed app ($expectedSigner)." }
+Write-Host 'Signed by the key of the installed app'
 
 $hash = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 $shaFile = "$apk.sha256"
 Set-Content $shaFile "$hash *$apkName" -Encoding ascii -NoNewline
 
 $notes = Join-Path $out 'release-notes.md'
-$section = & (Join-Path $PSScriptRoot 'changelog.ps1') -NotesFor $version
+$section = (& (Join-Path $PSScriptRoot 'changelog.ps1') -NotesFor $version) -join "`n"
 # The heading repeats the release's title: GitHub shows the notes under it.
-$section = @($section | Select-Object -Skip 1) -join "`n"
+$section = ($section -split "`n" | Select-Object -Skip 1) -join "`n"
+if (-not $section.Trim()) { throw "The changelog has nothing for ${version}: the release would carry no notes." }
 Set-Content $notes $section.Trim() -Encoding utf8
 Write-Host "Built $apk ($([math]::Round((Get-Item $apk).Length / 1MB, 1)) MB), sha256 $hash"
 

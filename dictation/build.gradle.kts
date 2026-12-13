@@ -14,8 +14,8 @@ android {
         // first version where a microphone foreground service is declared as such.
         minSdk = 34
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.11.2"
+        versionCode = 17
+        versionName = "0.11.3"
     }
 
     buildFeatures { compose = true }

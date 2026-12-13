@@ -58,7 +58,14 @@
     <string name="notification_title_transcribing">Transcribing</string>
     <string name="notification_transcribing">Finishing your text.</string>
     <string name="keyboard_name">Deckle Keyboard</string>
-    <string name="keyboard_back">Other keyboard</string>
+    <string name="keys_show">Show keys</string>
+    <string name="keys_hide">Hide keys</string>
+    <string name="paste">Paste</string>
+    <!-- Shown in place of a copied text that its app marked as sensitive, such as a password. -->
+    <string name="paste_hidden">••••••</string>
+    <string name="key_space">Space</string>
+    <string name="key_delete">Delete</string>
+    <string name="key_enter">Enter</string>
     <string name="tile_idle">Tap to dictate</string>
     <string name="tile_recording">Recording</string>
     <string name="tile_suspended">Paused</string>

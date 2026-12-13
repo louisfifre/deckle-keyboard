@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -51,6 +52,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -156,9 +158,16 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         }
         return ComposeView(this).apply {
             setContent {
-                MaterialTheme(
-                    colorScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                ) { Bar() }
+                val dark = isSystemInDarkTheme()
+                // Android draws its two buttons under the keys in the tone the window asks for:
+                // dark ones on a light keyboard. Unasked, they are light, and lost on it.
+                SideEffect {
+                    window.window?.insetsController?.setSystemBarsAppearance(
+                        if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    )
+                }
+                MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)) { Bar() }
             }
         }
     }

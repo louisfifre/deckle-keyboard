@@ -58,12 +58,10 @@
     <string name="notification_title_transcribing">Transcribing</string>
     <string name="notification_transcribing">Finishing your text.</string>
     <string name="keyboard_name">Deckle Keyboard</string>
-    <string name="keys_show">Show keys</string>
-    <string name="keys_hide">Hide keys</string>
+    <string name="panel_show">Show copied texts and keys</string>
+    <string name="panel_hide">Hide copied texts and keys</string>
     <!-- Shown in place of a copied text that its app marked as sensitive, such as a password. -->
     <string name="paste_hidden">••••••</string>
-    <string name="clips_show">Show copied texts</string>
-    <string name="clips_hide">Hide copied texts</string>
     <string name="clips_empty">Nothing copied yet</string>
     <string name="key_space">Space</string>
     <string name="key_delete">Delete</string>

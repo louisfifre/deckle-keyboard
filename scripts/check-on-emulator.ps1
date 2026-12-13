@@ -312,7 +312,8 @@ try {
     }
 
     # The dictation keyboard: asleep while another keyboard is chosen; once chosen, its bar under
-    # a field of another app writes the copied text into the field and starts the dictation,
+    # a field of another app writes the copied text into the field, its panel's keys write and
+    # delete there, and its microphone starts the dictation,
     # which goes on when the keyboard folds, when the user switches keyboard, leaves the app
     # and locks; back on the bar, it shows the stop.
     Invoke-Check 'keyboard' {
@@ -372,6 +373,33 @@ try {
             $pasted = Test-Node '^deckle$'
         }
         Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
+        # The panel the bar's clipboard button opens: the word cut above stands among the copied
+        # texts, and a touch writes it; the delete key takes its last letter, the space key
+        # writes a space. The panel is closed again and the field left empty.
+        $listed = $false; $deleted = $false; $spaced = $false
+        if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
+            $left = [int]$Matches[1]; $keys = [int]$Matches[3] - [int](36 * $density)
+            Shell "input tap $($left + [int](36 * $density)) $([int]$Matches[2] + [int](28 * $density))" | Out-Null
+            Start-Sleep 2
+            # The window grew upwards: the panel starts 56 dp under its new top.
+            $w = Shell 'dumpsys window InputMethod'
+            if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
+                $barTop = [int]$Matches[2]; $panel = $barTop + [int](56 * $density)
+                Save-Screen 'keyboard-panel'
+                Shell "input tap $($left + [int](46 * $density)) $($panel + [int](22 * $density))" | Out-Null
+                Start-Sleep 1
+                $listed = Test-Node '^deckle$'
+                Shell "input tap $keys $($panel + [int](22 * $density))" | Out-Null
+                Start-Sleep 1
+                $deleted = Test-Node '^deckl$'
+                Shell "input tap $keys $($panel + [int](154 * $density)); input text e" | Out-Null
+                Start-Sleep 1
+                $spaced = Test-Node '^deckl e$'
+                Shell "input tap $($left + [int](36 * $density)) $($barTop + [int](28 * $density))" | Out-Null
+                Start-Sleep 1
+            }
+        }
+        Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
         $how = & $tapBar 'Start' 0; $start = Get-Date
         $started = $false
         for ($i = 0; $i -lt 15 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
@@ -404,10 +432,11 @@ try {
         Shell "ime set $before; ime disable $ime; am force-stop com.android.settings; settings put secure show_ime_with_hard_keyboard $hardKeyboard" | Out-Null
         $dictation = Get-Dictation
         $whole = $dictation.HeaderSeconds -gt $elapsed - 6
-        $ok = $asleep -and $bar -and $above -and $cut -and $pasted -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
+        $ok = $asleep -and $bar -and $above -and $cut -and $pasted -and $listed -and $deleted -and $spaced -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
         $ok, "not bound under another keyboard: $asleep, and again after switching away: $asleepAgain",
             "the bar stays above the buttons Android draws to fold and switch the keyboard: $above ($strip)",
             "a word cut from the field: $cut; it comes back when the bar's offer of the copied text is touched: $pasted",
+            "in the panel, a touch on the copied text writes it: $listed; the delete key takes a letter: $deleted; the space key writes a space: $spaced",
             "the bar shows under the field: $bar; its microphone, touched $how, starts the dictation: $started ($way); Stop and Pause read on screen: $labels",
             "still recording after folding the keyboard, switching keyboard, leaving the app and 10 s locked: $lasted; the bar shows Stop on return: $stopBack",
             "microphone silenced or not opened: $silenced; service still running after the stop: $running",

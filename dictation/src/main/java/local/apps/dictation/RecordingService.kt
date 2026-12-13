@@ -56,6 +56,10 @@ class RecordingService : Service() {
         // a notification whole, with no sound and no vibration. ("recording", its first form,
         // was low and folded away with the silent ones.)
         private const val CHANNEL = "dictation"
+        // The end of a dictation is told on a channel of its own, low: Android then shows it with
+        // the silent ones, with no sound, no vibration and no banner over the screen. On the
+        // dictation's channel, the end still came up as a notification that asks to be looked at.
+        private const val END_CHANNEL = "end"
         // The notification shows the end of the text: what fits on a few lines.
         private const val LAST_WORDS = 160
         // What Android holds for the app between two reads: at least one second up to 96 kHz.
@@ -512,7 +516,7 @@ class RecordingService : Service() {
 
     /**
      * The work has ended: the dictation's own notification becomes what it has to say at the
-     * end, under the same number and on the same quiet channel, so that nothing rings and no
+     * end, under the same number and on the silent channel, so that nothing rings and no
      * second notification appears; it goes when it has nothing to say.
      */
     private fun end() {
@@ -798,7 +802,10 @@ class RecordingService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(END_CHANNEL, getString(R.string.end_channel_name), NotificationManager.IMPORTANCE_LOW)
+        )
+        return Notification.Builder(this, END_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
             .apply { if (text.isNotEmpty()) setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)) }

@@ -281,9 +281,9 @@ class MainActivity : ComponentActivity() {
      * The voice, on one line under the frame while a dictation records: flat in silence, its
      * waves as high as the voice is loud, highest in the middle and still at both ends. Material
      * 3's wavy line cannot do that: it keeps one height along its length and eases every change
-     * of it, so the line is drawn here. At rest the line is as wide as the text. Once the voice
+     * of it, so the line is drawn here. At rest the line is narrower than the text. Once the voice
      * stops after words that have no text yet, it widens at an even pace while the silence that
-     * ends a sentence runs, and reaches the frame's sides when the sentence goes to the model;
+     * ends a sentence runs, and is as wide as the text when the sentence goes to the model;
      * then it comes back to its width. The height carries the level, so it reads without
      * colour; with animations off the waves stand still and change height in steps. Everything
      * that moves is read at drawing time only, so that nothing recomposes at each frame.
@@ -300,8 +300,8 @@ class MainActivity : ComponentActivity() {
             val thickness = 4.dp.toPx()
             // The highest wave stays clear of the frame above and of the toolbar below.
             val highest = (size.height - thickness) / 2 - LEVEL_CLEAR.toPx()
-            val rest = (FRAME_INSET + TEXT_INSET).toPx()
-            val start = rest - live.spread.value * (rest - FRAME_INSET.toPx()) + thickness / 2
+            val rest = LEVEL_INSET.toPx()
+            val start = rest - live.spread.value * (rest - (FRAME_INSET + TEXT_INSET).toPx()) + thickness / 2
             val width = size.width - 2 * start
             val points = (width / 2.dp.toPx()).toInt()
             val level = live.level
@@ -391,7 +391,7 @@ class MainActivity : ComponentActivity() {
         var level by mutableFloatStateOf(0f)
         var phase by mutableFloatStateOf(0f)
         var working by mutableStateOf(false)
-        /** How far the voice line has widened, from 0 (as wide as the text) to 1 (as wide as the frame). */
+        /** How far the voice line has widened, from 0 (at rest) to 1 (as wide as the text). */
         val spread = Animatable(0f)
         /** Where the light is along the waiting line, from 0 (before its start) to 1 (past its end). */
         var sweep by mutableFloatStateOf(0f)
@@ -601,6 +601,8 @@ class MainActivity : ComponentActivity() {
         /** From the screen's side to the frame's, and from the frame's side to its text. */
         val FRAME_INSET = 16.dp
         val TEXT_INSET = 16.dp
+        /** From the screen's side to the voice line at rest. */
+        val LEVEL_INSET = 56.dp
         /** Room for an icon above a word, and the space around them. */
         val TOOLBAR_HEIGHT = 80.dp
         val WAVE_LENGTH = 40.dp

@@ -14,24 +14,27 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.SystemClock
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Brush
 import java.text.NumberFormat
 import androidx.compose.ui.graphics.StrokeCap
@@ -100,7 +103,8 @@ import kotlinx.coroutines.delay
 /**
  * One screen, made for several dictations in a row: the frame of the text, and at the bottom a
  * docked toolbar with Settings, Copy and the button that starts and stops a dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
- * a voice. Nothing else is written on the screen: when the app has something to tell, a symbol
+ * a voice, and widens while the silence that ends a sentence runs; a waiting line stands in the
+ * frame where the next words will come, and they come in with a fade. Nothing else is written on the screen: when the app has something to tell, a symbol
  * shows in the frame's corner, and a touch says it in words. While the speech model is missing,
  * one button fetches it, and the download shows its progress.
  */
@@ -144,9 +148,12 @@ class MainActivity : ComponentActivity() {
         val modelReady = ModelDownload.ready(this).also { version }
         val transcribing = RecordingService.transcribing.also { version }
         val live = remember { Live() }
-        if (recording || transcribing) {
+        val busy = recording || transcribing
+        // Material 3 moves a size with its spatial spring: the line comes back to its width with it.
+        val back = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        if (busy) {
             LaunchedEffect(Unit) {
-                try { follow(live) } finally { live.level = 0f; live.rise = 0f; live.top = 0f; live.working = false }
+                try { follow(live, back) } finally { live.level = 0f; live.working = false }
             }
         }
 
@@ -180,25 +187,11 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 // The frame takes the whole screen above the toolbar. Its text scrolls inside it: it is
                 // a plain surface, not a card, because a card must not scroll inside on a phone.
-                // Its edge tells that a sentence is on its way: once the voice stops, it fills from the
-                // bottom up while the silence that ends a sentence runs, reaches the top when the
-                // sentence goes to the model, and breathes until its text is written. It is read at
-                // drawing time only, so that the screen does not recompose at each of its frames.
-                val shape = MaterialTheme.shapes.large
-                val edgeColor = MaterialTheme.colorScheme.primary
+                val frameColor = MaterialTheme.colorScheme.surfaceContainerLowest
                 Surface(
-                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LEVEL_ROOM)
-                        .drawWithContent {
-                            drawContent()
-                            val rise = live.rise
-                            if (rise > 0.01f) {
-                                val above = edgeColor.copy(alpha = live.top)
-                                val brush = Brush.verticalGradient(0f to above, (1f - rise) to above, 1f to edgeColor)
-                                drawOutline(shape.createOutline(size, layoutDirection, this), brush, style = Stroke(EDGE_WIDTH.toPx()))
-                            }
-                        },
-                    shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    Modifier.fillMaxSize().padding(start = FRAME_INSET, end = FRAME_INSET, top = 16.dp, bottom = LEVEL_ROOM),
+                    shape = MaterialTheme.shapes.large,
+                    color = frameColor,
                 ) {
                     Column {
                         // A symbol only while there is something to tell. A touch opens a dialog, not a
@@ -210,13 +203,15 @@ class MainActivity : ComponentActivity() {
                         }
                         // The newest words stay in view: each time the text grows, the frame follows its end.
                         val scroll = rememberScrollState()
-                        LaunchedEffect(text) { scroll.animateScrollTo(scroll.maxValue) }
-                        Text(
-                            text,
+                        LaunchedEffect(text, busy) { scroll.animateScrollTo(scroll.maxValue) }
+                        Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                                .padding(start = 16.dp, end = 16.dp, top = if (notice == null) 16.dp else 0.dp, bottom = 16.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
+                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null) 16.dp else 0.dp, bottom = 16.dp),
+                        ) {
+                            Words(text, frameColor)
+                            // The waiting line keeps its room for the whole dictation, so that the text never moves as it comes and goes.
+                            if (busy) Waiting(live)
+                        }
                     }
                 }
                 if (noticeOpen && notice != null) {
@@ -227,10 +222,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // In the gap between the frame and the toolbar, only while a dictation records or its text is made.
-                if (recording || transcribing) {
-                    Feedback(recording, live, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM).padding(horizontal = LEVEL_INSET))
-                }
+                // In the gap between the frame and the toolbar, only while a dictation records.
+                if (recording) VoiceLine(live, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM))
             }
         }
         if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false })
@@ -285,54 +278,110 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * What the app does with the voice, on one row. While a dictation records, a line across the
-     * frame's width shows whether the microphone hears a voice: flat in silence, its waves as high
-     * as the voice is loud, highest in the middle and still at both ends. Material 3's wavy line
-     * cannot do that: it keeps one height along its length and eases every change of it, so the
-     * line is drawn here. While the text of an utterance is being made, or the speech model loads,
-     * Material 3's loading indicator comes in at the end of the row and the line gives it room.
-     * The height carries the level, so it reads without colour; with animations off the waves
-     * stand still and change height in steps.
+     * The voice, on one line under the frame while a dictation records: flat in silence, its
+     * waves as high as the voice is loud, highest in the middle and still at both ends. Material
+     * 3's wavy line cannot do that: it keeps one height along its length and eases every change
+     * of it, so the line is drawn here. At rest the line is as wide as the text. Once the voice
+     * stops after words that have no text yet, it widens at an even pace while the silence that
+     * ends a sentence runs, and reaches the frame's sides when the sentence goes to the model;
+     * then it comes back to its width. The height carries the level, so it reads without
+     * colour; with animations off the waves stand still and change height in steps. Everything
+     * that moves is read at drawing time only, so that nothing recomposes at each frame.
+     */
+    @Composable
+    private fun VoiceLine(live: Live, modifier: Modifier) {
+        val heard = stringResource(R.string.voice_heard)
+        val silent = stringResource(R.string.voice_silent)
+        val label = stringResource(R.string.voice_level)
+        val color = MaterialTheme.colorScheme.primary
+        val hears by remember { derivedStateOf { live.level >= HEARD } }
+        val state = if (hears) heard else silent
+        Canvas(modifier.clearAndSetSemantics { contentDescription = label; stateDescription = state }) {
+            val thickness = 4.dp.toPx()
+            // The highest wave stays clear of the frame above and of the toolbar below.
+            val highest = (size.height - thickness) / 2 - LEVEL_CLEAR.toPx()
+            val rest = (FRAME_INSET + TEXT_INSET).toPx()
+            val start = rest - live.spread.value * (rest - FRAME_INSET.toPx()) + thickness / 2
+            val width = size.width - 2 * start
+            val points = (width / 2.dp.toPx()).toInt()
+            val level = live.level
+            val phase = live.phase
+            val path = Path()
+            for (i in 0..points) {
+                val along = i / points.toFloat()
+                val x = start + along * width
+                val swell = sin(PI.toFloat() * along).let { it * it }
+                val y = size.height / 2 + level * highest * swell * sin(2 * PI.toFloat() * x / WAVE_LENGTH.toPx() - phase)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+
+    /**
+     * The frame's text. Words that join the text already shown come in with a fade, on Material
+     * 3's effects spring, the one it gives to opacity. The frame's colour is drawn over the new
+     * words and lifted, so that the text is laid out once, however long it is.
      */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun Feedback(recording: Boolean, live: Live, modifier: Modifier) {
-        val level = live.level
-        val phase = live.phase
-        val working = live.working
-        Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            if (recording) {
-                val heard = stringResource(R.string.voice_heard)
-                val silent = stringResource(R.string.voice_silent)
-                val label = stringResource(R.string.voice_level)
-                val color = MaterialTheme.colorScheme.primary
-                Canvas(
-                    Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics {
-                        contentDescription = label
-                        stateDescription = if (level >= HEARD) heard else silent
-                    }
-                ) {
-                    val thickness = 4.dp.toPx()
-                    // The highest wave stays clear of the frame above and of the toolbar below.
-                    val highest = (size.height - thickness) / 2 - LEVEL_CLEAR.toPx()
-                    val points = (size.width / 2.dp.toPx()).toInt()
-                    val path = Path()
-                    for (i in 0..points) {
-                        val along = i / points.toFloat()
-                        val x = thickness / 2 + along * (size.width - thickness)
-                        val swell = sin(PI.toFloat() * along).let { it * it }
-                        val y = size.height / 2 + level * highest * swell * sin(2 * PI.toFloat() * x / WAVE_LENGTH.toPx() - phase)
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    private fun Words(text: String, behind: Color) {
+        // The text shown before this one: what follows it is new. A text that opens the screen or replaces another is shown at once.
+        val shown = remember { arrayOf(text) }
+        val from = remember(text) {
+            val before = shown[0]
+            shown[0] = text
+            if (text.length > before.length && text.startsWith(before)) before.length else text.length
+        }
+        val fade = remember(text) { Animatable(if (from < text.length) 0f else 1f) }
+        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        LaunchedEffect(fade) { fade.animateTo(1f, effects) }
+        val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
+        Text(
+            text,
+            Modifier.fillMaxWidth().drawWithContent {
+                drawContent()
+                val veil = 1f - fade.value
+                val laid = layout[0]
+                if (veil > 0f && laid != null && laid.layoutInput.text.length == text.length) {
+                    drawPath(laid.getPathForRange(from, text.length), behind.copy(alpha = veil))
                 }
-            } else {
-                // The indicator keeps its place at the end of the row once the line has gone.
-                Spacer(Modifier.weight(1f))
-            }
-            val transcribing = stringResource(R.string.transcribing)
-            AnimatedVisibility(working, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-                LoadingIndicator(Modifier.padding(start = if (recording) 8.dp else 0.dp).size(24.dp).semantics { contentDescription = transcribing })
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            onTextLayout = { layout[0] = it },
+        )
+    }
+
+    /**
+     * Where the next words will come. While the text of an utterance is being made, or the speech
+     * model loads, a line the size of a line of text stands after the text, and a soft light
+     * runs along it. Material 3 has no component for a text on its way: its loading indicator
+     * says that something loads, not where it will show. The line comes and goes on the effects
+     * spring; with animations off it stands without its light.
+     */
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun Waiting(live: Live) {
+        val working = live.working
+        val shown = animateFloatAsState(if (working) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "waiting")
+        val line = MaterialTheme.colorScheme.surfaceContainerHighest
+        val light = MaterialTheme.colorScheme.surfaceContainerLow
+        val transcribing = stringResource(R.string.transcribing)
+        Canvas(Modifier.fillMaxWidth().height(WAITING_ROOM).then(if (working) Modifier.semantics { contentDescription = transcribing } else Modifier)) {
+            val alpha = shown.value
+            if (alpha > 0.01f) {
+                val height = WAITING_HEIGHT.toPx()
+                val width = size.width * WAITING_SHARE
+                val reach = width * WAITING_LIGHT
+                // The light comes from before the line's start and leaves past its end.
+                val center = -reach + live.sweep * (width + 2 * reach)
+                drawRoundRect(
+                    Brush.horizontalGradient(0f to line, 0.5f to light, 1f to line, startX = center - reach, endX = center + reach),
+                    topLeft = Offset(0f, (size.height - height) / 2),
+                    size = Size(width, height),
+                    cornerRadius = CornerRadius(height / 2),
+                    alpha = alpha,
+                )
             }
         }
     }
@@ -342,42 +391,45 @@ class MainActivity : ComponentActivity() {
         var level by mutableFloatStateOf(0f)
         var phase by mutableFloatStateOf(0f)
         var working by mutableStateOf(false)
-        /** How far up the frame's edge is filled, from 0 (not at all) to 1 (to the top). */
-        var rise by mutableFloatStateOf(0f)
-        /** The opacity of the edge above its fill: breathing once it is full, 0 before. */
-        var top by mutableFloatStateOf(0f)
+        /** How far the voice line has widened, from 0 (as wide as the text) to 1 (as wide as the frame). */
+        val spread = Animatable(0f)
+        /** Where the light is along the waiting line, from 0 (before its start) to 1 (past its end). */
+        var sweep by mutableFloatStateOf(0f)
     }
 
     /**
      * Follows the service at each frame of the screen, until cancelled. With animations off, the
-     * values jump to their place and the edge stands still instead of breathing.
+     * values jump to their place and the waiting line has no light.
      */
-    private suspend fun follow(live: Live) {
+    private suspend fun follow(live: Live, back: AnimationSpec<Float>): Unit = coroutineScope {
         val still = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        val waitMs = Settings.sentenceEnd.value(this).toFloat()
-        val first = withFrameNanos { it }
-        var last = first
+        val waitMs = Settings.sentenceEnd.value(this@MainActivity).toFloat()
+        live.spread.snapTo(0f)
+        var last = withFrameNanos { it }
         // When the voice stopped after words that have no text yet; 0 while it speaks or nothing waits.
         var quietSince = 0L
+        var returning: Job? = null
         while (true) {
-            withFrameNanos { now ->
+            // How far the silence that ends a sentence has run, from 0 to 1; null while none runs.
+            val run = withFrameNanos { now ->
                 val heard = RecordingService.level
                 live.level = if (still) heard else live.level + (heard - live.level) * FOLLOW
                 if (!still) live.phase += (now - last) / 1e9f * WAVES_PER_SECOND * 2 * PI.toFloat()
                 last = now
                 val since = RecordingService.workingSince
-                val working = since != 0L && SystemClock.elapsedRealtime() - since >= WORKING_AFTER_MS
+                val worked = if (since == 0L) 0L else SystemClock.elapsedRealtime() - since - WORKING_AFTER_MS
+                val working = since != 0L && worked >= 0
                 live.working = working
-                val breath = if (still) EDGE_HELD else EDGE_HELD + EDGE_BREATH * sin(2 * PI.toFloat() * (now - first) / 1e9f / BREATH_SECONDS)
+                live.sweep = if (still || !working) 0f else SWEEP.transform(worked % SWEEP_MS / SWEEP_MS.toFloat())
                 quietSince = if (RecordingService.holdsVoice && live.level < HEARD) quietSince.takeIf { it != 0L } ?: now else 0L
-                val rise = when {
-                    working -> 1f
-                    quietSince != 0L -> ((now - quietSince) / 1e6f / waitMs).coerceAtMost(1f)
-                    else -> 0f
-                }
-                // It fills at the pace of the silence and empties smoothly once the text is written.
-                live.rise = if (still || rise >= live.rise) rise else live.rise + (rise - live.rise) * FOLLOW
-                live.top = if (rise >= 1f) breath else 0f
+                if (quietSince != 0L && !working) ((now - quietSince) / 1e6f / waitMs).coerceAtMost(1f) else null
+            }
+            if (run != null) {
+                // The line widens at the pace of the silence, the same from its start to its end.
+                returning?.cancel()
+                live.spread.snapTo(run)
+            } else if (returning?.isActive != true && live.spread.value != 0f) {
+                returning = launch { live.spread.animateTo(0f, back) }
             }
         }
     }
@@ -546,8 +598,9 @@ class MainActivity : ComponentActivity() {
         /** The gap between the frame and the toolbar, where the voice level shows. */
         val LEVEL_ROOM = 64.dp
         val LEVEL_CLEAR = 12.dp
-        /** The line stops well inside the frame's sides. */
-        val LEVEL_INSET = 56.dp
+        /** From the screen's side to the frame's, and from the frame's side to its text. */
+        val FRAME_INSET = 16.dp
+        val TEXT_INSET = 16.dp
         /** Room for an icon above a word, and the space around them. */
         val TOOLBAR_HEIGHT = 80.dp
         val WAVE_LENGTH = 40.dp
@@ -558,11 +611,18 @@ class MainActivity : ComponentActivity() {
         const val WORKING_AFTER_MS = 200L
         /** From this level on, the line says to a screen reader that a voice is heard. */
         const val HEARD = 0.1f
-        /** The frame's edge, while a sentence is on its way. */
-        val EDGE_WIDTH = 3.dp
-        /** The opacity of the full edge's upper part while the text is made, and how far it breathes around that. */
-        const val EDGE_HELD = 0.45f
-        const val EDGE_BREATH = 0.2f
-        const val BREATH_SECONDS = 1.2f
+        /** The waiting line: the room of a line of the text, its own height, and its share of the text's width. */
+        val WAITING_ROOM = 24.dp
+        val WAITING_HEIGHT = 12.dp
+        const val WAITING_SHARE = 0.6f
+        /** How far the light reaches on each side of its middle, as a share of the line. */
+        const val WAITING_LIGHT = 0.4f
+        /**
+         * One run of the light along the waiting line. Material 3's springs settle a change and
+         * cannot loop, so the run takes the longest duration and the standard easing of Material
+         * 3's easing and duration system.
+         */
+        const val SWEEP_MS = 1000L
+        val SWEEP = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     }
 }

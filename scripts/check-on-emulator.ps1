@@ -349,6 +349,13 @@ try {
         Start-Sleep 2
         $shown = (Shell 'dumpsys input_method') -match 'mInputShown=true'
         $bar = $shown -and ((Shell 'dumpsys input_method') -match 'DictationKeyboard')
+        # With gestures, Android draws the buttons that fold the keyboard and switch it inside
+        # the keyboard's window: their strip starts under the bar, 56 dp high, never on it.
+        $above = $true; $strip = 'Android draws no buttons in the keyboard window here'
+        if ((Shell 'dumpsys input_method') -match 'mImeDrawsImeNavBar=true mNavigationBarFrame=\S+ \S+ \S+ \d+,(\d+)-') {
+            $top = [int]$Matches[1]; $above = $top -ge [int](56 * $density) - 1
+            $strip = "Android's buttons start $top px down the keyboard window, the bar is $([int](56 * $density)) px high"
+        }
         $how = & $tapBar 'Start' 0; $start = Get-Date
         $started = $false
         for ($i = 0; $i -lt 15 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
@@ -381,8 +388,9 @@ try {
         Shell "ime set $before; ime disable $ime; am force-stop com.android.settings; settings put secure show_ime_with_hard_keyboard $hardKeyboard" | Out-Null
         $dictation = Get-Dictation
         $whole = $dictation.HeaderSeconds -gt $elapsed - 6
-        $ok = $asleep -and $bar -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
+        $ok = $asleep -and $bar -and $above -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
         $ok, "not bound under another keyboard: $asleep, and again after switching away: $asleepAgain",
+            "the bar stays above the buttons Android draws to fold and switch the keyboard: $above ($strip)",
             "the bar shows under the field: $bar; its microphone, touched $how, starts the dictation: $started ($way); Stop and Pause read on screen: $labels",
             "still recording after folding the keyboard, switching keyboard, leaving the app and 10 s locked: $lasted; the bar shows Stop on return: $stopBack",
             "microphone silenced or not opened: $silenced; service still running after the stop: $running",

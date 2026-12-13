@@ -25,6 +25,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // The key of the app installed on the maintainer's phone, the one his machines share as
+            // their debug key: Android updates an app only from an APK signed by the same key.
+            // scripts/publish-release.ps1 refuses an APK signed by any other.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

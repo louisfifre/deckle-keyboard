@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "android-apps"
+rootProject.name = "deckle-keyboard"
 
 // One module per application.
 include(":dictation")

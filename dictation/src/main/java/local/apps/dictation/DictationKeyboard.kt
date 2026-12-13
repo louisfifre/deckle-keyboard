@@ -42,6 +42,7 @@ import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
@@ -49,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -85,20 +87,22 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
 /**
- * The dictation keyboard: one bar under the field the user types in. Its microphone starts the
- * dictation of [RecordingService], which runs on its own: the dictation goes on when the
- * keyboard folds, when the user switches keyboard, leaves the app or locks the phone. While it
- * listens, the microphone becomes the stop button in the same place, the pause button shows
- * beside it, and the last words show on two lines under the bar. No duration, no level, no word
- * of state.
+ * The dictation keyboard: a bar and a few keys under the field the user types in, always the
+ * same height. The bar's microphone starts the dictation of [RecordingService], which runs on
+ * its own: the dictation goes on when the keyboard folds, when the user switches keyboard,
+ * leaves the app or locks the phone. While it listens, the microphone becomes the stop button
+ * in the same place and the pause button shows beside it. No duration, no level, no word of
+ * state.
  *
- * For a few seconds after a text is copied, the middle of the bar offers it: its start, which
- * a touch writes whole into the field. The keyboard writes it itself, so the field's app never
- * reads the clipboard. The clipboard button at the left opens a panel under the bar: at the
- * left the texts copied while this keyboard is the chosen one, at the right a column one
- * button wide with delete, Enter and space. Sliding sideways from the space key moves the
- * cursor, and sliding left from the delete key deletes letters, then words. Android draws the
- * buttons that fold the keyboard and switch it; the bar has none of its own.
+ * Two buttons at the bar's left choose what shows under it. The keys: the end of the
+ * dictation's text in a frame, delete and Enter at its right, and under it the space key
+ * between the few characters a command line asks for. Sliding sideways from the space key
+ * moves the cursor, and sliding left from the delete key deletes letters, then words. Or the
+ * texts copied while this keyboard is the chosen one, in place of all that; a touch writes
+ * one whole into the field. For a few seconds after a copy, the bar also offers the text just
+ * copied. The keyboard writes into the field itself, so the field's app never reads the
+ * clipboard. Android draws the buttons that fold the keyboard and switch it; the bar has none
+ * of its own.
  *
  * Android runs it only while the user has chosen it; under another keyboard it is not bound
  * and loads nothing. The bar watches the dictation only while it is shown.
@@ -114,8 +118,8 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     private var version by mutableIntStateOf(0)
     private val watcher: () -> Unit = { version++ }
 
-    /** Whether the panel of the copied texts and the keys shows under the bar. */
-    private var panelOpen by mutableStateOf(false)
+    /** Whether the copied texts show under the bar, in place of the keys and the dictation's text. */
+    private var clipsOpen by mutableStateOf(false)
     /** The text on the clipboard; null when it holds none. */
     private var clip by mutableStateOf<Clip?>(null)
     /**
@@ -197,18 +201,13 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
             // the navigation bar, which may then measure nothing: the system bars hold both.
             Column(Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))) {
                 // The buttons at both ends stand 36 dp from the edges, in line with the two that
-                // Android draws under the bar.
+                // Android draws under the keyboard.
                 Row(
-                    Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp),
+                    Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // A toggle: it has no container until the panel is open.
-                    FilledTonalIconToggleButton(
-                        checked = panelOpen, onCheckedChange = { panelOpen = it },
-                        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(containerColor = Color.Transparent),
-                    ) {
-                        Icon(painterResource(R.drawable.paste), stringResource(if (panelOpen) R.string.panel_hide else R.string.panel_show))
-                    }
+                    Tab(R.drawable.keyboard, R.string.tab_keys, selected = !clipsOpen) { clipsOpen = false }
+                    Tab(R.drawable.paste, R.string.tab_clips, selected = clipsOpen) { clipsOpen = true }
                     // A shortcut to the text just copied: its start, which a touch writes whole
                     // into the field. It stands there a few seconds after the copy, then goes.
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -239,57 +238,95 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                         )
                     }
                 }
-                // Two lines of the dictation's text, there from its start so that the bar does not
-                // move when the first words come.
-                if (state != RecordingService.State.IDLE) Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 24.dp)) { Words(words) }
-                if (panelOpen) Row(
-                    Modifier.fillMaxWidth().height(KEY_ROW * 4).padding(start = 16.dp, end = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 2.dp)) { Clips() }
-                    // One button wide, under the microphone: delete, Enter two rows high, space.
-                    Column(Modifier.width(48.dp).fillMaxHeight()) {
-                        // Held, the delete key goes on deleting. A finger that slides left from
-                        // it deletes letter by letter up to the start of the word it is in, then
-                        // word by word.
-                        Key(
-                            R.drawable.backspace, R.string.key_delete, Modifier.fillMaxWidth().height(KEY_ROW),
-                            repeats = true, slideStep = 12.dp, onSlide = { steps -> repeat(-steps) { deleteBack() } },
-                            onRelease = { deletingWords = false },
-                        ) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
-                        // Ends the line where the field takes lines; where it takes one, does
-                        // what its own Enter does (send, search), as any keyboard's.
-                        Key(R.drawable.enter, R.string.key_enter, Modifier.fillMaxWidth().weight(1f), repeats = true) { sendKeyChar('\n') }
-                        // A finger that slides sideways from the space key moves the cursor with it.
-                        Key(R.drawable.space, R.string.key_space, Modifier.fillMaxWidth().height(KEY_ROW), slideStep = 8.dp, onSlide = ::moveCursor) { write(" ") }
-                    }
+                // Three rows of keys high whatever shows, so that the keyboard never moves. Each
+                // key stands 2 dp inside its place: the first and the last are in line with the
+                // bar's buttons.
+                Box(Modifier.fillMaxWidth().height(KEY_ROW * 3).padding(horizontal = 14.dp)) {
+                    if (clipsOpen) Clips() else Keys(words)
                 }
             }
         }
     }
 
-    /** The end of the dictation's text, its newest words always in view. */
+    /** One of the two buttons that choose what shows under the bar; the chosen one has a container. */
     @Composable
-    private fun Words(words: String) {
-        // Scrolled from the bottom: the text grows upwards and its end stays in place.
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-            Text(words, style = MaterialTheme.typography.bodyLarge)
+    private fun Tab(icon: Int, label: Int, selected: Boolean, onSelect: () -> Unit) {
+        FilledTonalIconToggleButton(
+            checked = selected, onCheckedChange = { onSelect() },
+            // The colours of the keys, not the toggle's own: its chosen state is as strong as
+            // the microphone's, and the bar has one main button.
+            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                containerColor = Color.Transparent,
+                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+        ) { Icon(painterResource(icon), stringResource(label)) }
+    }
+
+    /**
+     * The keys, and the end of the dictation's text in the room they leave: delete and Enter in
+     * a column under the microphone, and along the bottom the space key between the characters
+     * a command line asks for.
+     */
+    @Composable
+    private fun Keys(words: String) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Surface(Modifier.weight(1f).fillMaxWidth().padding(2.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    // Scrolled from the bottom: the text grows upwards and its newest words stay in view.
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+                        Text(words, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().height(KEY_ROW)) {
+                    for (char in LEFT_CHARS) CharKey(char)
+                    // A finger that slides sideways from the space key moves the cursor with it.
+                    Key(Modifier.weight(1f).fillMaxHeight(), slideStep = 8.dp, onSlide = ::moveCursor, onTap = { write(" ") }) {
+                        Icon(painterResource(R.drawable.space), stringResource(R.string.key_space))
+                    }
+                    for (char in RIGHT_CHARS) CharKey(char)
+                }
+            }
+            Column(Modifier.width(KEY_ROW).fillMaxHeight()) {
+                // Held, the delete key goes on deleting. A finger that slides left from it
+                // deletes letter by letter up to the start of the word it is in, then word by word.
+                Key(
+                    Modifier.fillMaxWidth().height(KEY_ROW), repeats = true, slideStep = 12.dp,
+                    onSlide = { steps -> repeat(-steps) { deleteBack() } }, onRelease = { deletingWords = false },
+                    onTap = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
+                ) { Icon(painterResource(R.drawable.backspace), stringResource(R.string.key_delete)) }
+                // Ends the line where the field takes lines; where it takes one, does what its
+                // own Enter does (send, search), as any keyboard's. The one round key.
+                Key(Modifier.fillMaxWidth().weight(1f), round = true, repeats = true, onTap = { sendKeyChar('\n') }) {
+                    Icon(painterResource(R.drawable.enter), stringResource(R.string.key_enter))
+                }
+            }
+        }
+    }
+
+    /** A key that writes its character. */
+    @Composable
+    private fun CharKey(char: Char) {
+        Key(Modifier.width(KEY_ROW).fillMaxHeight(), onTap = { write(char.toString()) }) {
+            Text(char.toString(), style = MaterialTheme.typography.titleMedium)
         }
     }
 
     /** The copied texts, newest first, in two columns; a touch writes one whole into the field. */
     @Composable
     private fun Clips() {
-        if (clips.isEmpty()) Text(stringResource(R.string.clips_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else LazyVerticalStaggeredGrid(
-            StaggeredGridCells.Fixed(2), Modifier.fillMaxSize(),
-            verticalItemSpacing = 8.dp, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (clips.isEmpty()) Text(
+            stringResource(R.string.clips_empty), Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) else LazyVerticalStaggeredGrid(
+            StaggeredGridCells.Fixed(2), Modifier.fillMaxSize().padding(2.dp),
+            verticalItemSpacing = 4.dp, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(clips) { copied ->
                 Surface(
                     onClick = { write(copied.text) },
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Text(copied.start, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
@@ -298,16 +335,18 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     }
 
     /**
-     * A key of the panel: a tonal icon button of Material 3, as wide as the bar's buttons, round
-     * and squarer while pressed, on a touch area that fills its place. A touch calls [onTap]. With [repeats], a finger that stays calls it again
-     * and again. With a [slideStep], a finger that slides sideways calls [onSlide] at each step,
-     * with the steps made since the last call (negative to the left), and the touch then counts
-     * for nothing else. [onRelease] is called when the finger leaves.
+     * A key: a tonal button in Material 3's colours, square with round corners, or [round] for
+     * the one that stands out, and squarer while pressed; it stands 2 dp inside its place, all
+     * of which takes the touch. A touch calls [onTap]. With [repeats], a finger that stays
+     * calls it again and again. With a [slideStep], a finger that slides sideways calls
+     * [onSlide] at each step, with the steps made since the last call (negative to the left),
+     * and the touch then counts for nothing else. [onRelease] is called when the finger leaves.
      */
     @Composable
     private fun Key(
-        icon: Int, label: Int, modifier: Modifier = Modifier,
+        modifier: Modifier, round: Boolean = false,
         repeats: Boolean = false, slideStep: Dp = 0.dp, onSlide: (Int) -> Unit = {}, onRelease: () -> Unit = {}, onTap: () -> Unit,
+        content: @Composable () -> Unit,
     ) {
         val tap by rememberUpdatedState(onTap)
         val slide by rememberUpdatedState(onSlide)
@@ -359,14 +398,13 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                         }
                     }
                 },
-            contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.fillMaxHeight().padding(vertical = 2.dp).width(40.dp)
-                    .clip(if (pressed) MaterialTheme.shapes.small else CircleShape)
+                Modifier.fillMaxSize().padding(2.dp)
+                    .clip(if (pressed) MaterialTheme.shapes.small else if (round) CircleShape else MaterialTheme.shapes.medium)
                     .background(if (pressed) colors.onSecondaryContainer.copy(alpha = 0.1f).compositeOver(colors.secondaryContainer) else colors.secondaryContainer),
                 contentAlignment = Alignment.Center,
-            ) { Icon(painterResource(icon), stringResource(label), tint = colors.onSecondaryContainer) }
+            ) { CompositionLocalProvider(LocalContentColor provides colors.onSecondaryContainer, content) }
         }
     }
 
@@ -497,8 +535,12 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         // A key that repeats: how long the finger stays before it does, then between two calls.
         private const val HOLD_MS = 400L
         private const val REPEAT_MS = 50L
-        // The height of a key's place: the key itself is 40 dp, as the bar's buttons are.
+        private val BAR_HEIGHT = 56.dp
+        // The side of a key's place: the key itself is 40 dp, as the bar's buttons are.
         private val KEY_ROW = 44.dp
+        // The characters a command line asks for, at the left and at the right of the space key.
+        private val LEFT_CHARS = listOf('@', '$')
+        private val RIGHT_CHARS = listOf('/', '.')
 
         /** The tile's way: a window without content, which Android lets open the microphone. */
         fun startThroughActivity(service: android.content.Context) {

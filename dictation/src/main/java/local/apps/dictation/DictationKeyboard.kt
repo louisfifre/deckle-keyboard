@@ -10,10 +10,14 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -110,9 +114,13 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         val words = RecordingService.lastWords.also { version }
         val listening = state == RecordingService.State.LISTENING || state == RecordingService.State.SUSPENDED
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            // The keyboard's window reaches under the navigation bar: the bar stays above it.
+            // The keyboard's window reaches to the bottom of the screen: the bar stays above what
+            // Android draws there. With gestures, Android draws the buttons that fold the keyboard
+            // and switch it inside this window, and announces their strip as a caption bar, not as
+            // the navigation bar, which may then measure nothing: the system bars hold both.
             Row(
-                Modifier.navigationBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+                Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))
+                    .fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = ::otherKeyboard) {

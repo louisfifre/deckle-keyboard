@@ -81,12 +81,24 @@ $hash = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 $shaFile = "$apk.sha256"
 Set-Content $shaFile "$hash *$apkName" -Encoding ascii -NoNewline
 
+# The notes tell what changed since the last published release, the one people have; the
+# first release has nothing to compare with, and the README tells what the app does.
+$lastRelease = $null
+if ($Publish) {
+    $lastRelease = & gh release list --repo $owner --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
+    Invoke-Native 'gh release list'
+}
+$section = if ($Publish -and -not $lastRelease) {
+    'The first release of Deckle Keyboard. The README tells what it does and how to install it.'
+} else {
+    $since = if ($lastRelease) { @{ Since = $lastRelease -replace '^dictation-v', '' } } else { @{} }
+    $text = (& (Join-Path $PSScriptRoot 'changelog.ps1') -NotesFor $version @since) -join "`n"
+    # The heading repeats the release's title: GitHub shows the notes under it.
+    $text = (($text -split "`n" | Select-Object -Skip 1) -join "`n").Trim()
+    if ($text) { $text } else { "No change you would notice since $lastRelease." }
+}
 $notes = Join-Path $out 'release-notes.md'
-$section = (& (Join-Path $PSScriptRoot 'changelog.ps1') -NotesFor $version) -join "`n"
-# The heading repeats the release's title: GitHub shows the notes under it.
-$section = ($section -split "`n" | Select-Object -Skip 1) -join "`n"
-if (-not $section.Trim()) { throw "The changelog has nothing for ${version}: the release would carry no notes." }
-Set-Content $notes $section.Trim() -Encoding utf8
+Set-Content $notes $section -Encoding utf8
 Write-Host "Built $apk ($([math]::Round((Get-Item $apk).Length / 1MB, 1)) MB), sha256 $hash"
 
 if (-not $Publish) {

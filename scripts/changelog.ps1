@@ -6,7 +6,7 @@
     format. Only the commits a user notices are listed: feat under Added, fix under Fixed,
     perf under Changed. Plain git log, no network.
     Without -Apply the document is printed; -NotesFor prints the section of one version, as
-    release notes.
+    release notes, and -Since makes that section cover every version after the one it names.
 #>
 [CmdletBinding()]
 param(
@@ -14,7 +14,11 @@ param(
     [switch]$Apply,
 
     # Print only this version's section (for example 0.11.0), without the document header.
-    [string]$NotesFor
+    [string]$NotesFor,
+
+    # With -NotesFor: start the section after this version (for example 0.10.1) instead of
+    # after the version just before.
+    [string]$Since
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,9 +65,9 @@ function Format-Section([string]$Version, [string]$Previous, [string]$Range, [st
     [pscustomobject]@{ Text = $lines -join "`n"; Empty = $byGroup.Count -eq 0 }
 }
 
-function Get-TagSection([int]$Index) {
+function Get-TagSection([int]$Index, [string]$From) {
     $tag = $tags[$Index]
-    $previous = if ($Index -gt 0) { $tags[$Index - 1] } else { $null }
+    $previous = if ($From) { $From } elseif ($Index -gt 0) { $tags[$Index - 1] } else { $null }
     $range = if ($previous) { "$previous..$tag" } else { $tag }
     $date = (Invoke-Git log -1 '--format=%cs' "$tag^{commit}")
     Format-Section $tag.Substring($tagPrefix.Length) $previous $range $date
@@ -72,7 +76,9 @@ function Get-TagSection([int]$Index) {
 if ($NotesFor) {
     $index = [array]::IndexOf($tags, "$tagPrefix$($NotesFor.TrimStart('v'))")
     if ($index -lt 0) { throw "No tag $tagPrefix${NotesFor}: a version is noted with its tag at the merge into main." }
-    (Get-TagSection $index).Text
+    $from = if ($Since) { "$tagPrefix$($Since.TrimStart('v'))" }
+    if ($from -and $tags -notcontains $from) { throw "No tag ${from}." }
+    (Get-TagSection $index $from).Text
     return
 }
 

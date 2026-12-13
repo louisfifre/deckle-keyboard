@@ -312,8 +312,10 @@ try {
     }
 
     # The dictation keyboard: asleep while another keyboard is chosen; once chosen, its bar under
-    # a field of another app starts the dictation, which goes on when the keyboard folds, when
-    # the user switches keyboard, leaves the app and locks; back on the bar, it shows the stop.
+    # a field of another app writes the copied text into the field, its keys write and delete
+    # there, and its microphone starts the dictation,
+    # which goes on when the keyboard folds, when the user switches keyboard, leaves the app
+    # and locks; back on the bar, it shows the stop.
     Invoke-Check 'keyboard' {
         $ime = "$pkg/.DictationKeyboard"
         $before = (Shell 'settings get secure default_input_method').Trim()
@@ -341,7 +343,7 @@ try {
             if (Test-Node "^$label$") { Tap "^$label$"; return 'by its label' }
             $w = Shell 'dumpsys window InputMethod'
             if ($w -notmatch 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -and $w -notmatch 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') { throw "no keyboard window to touch $label" }
-            $x = [int]$Matches[3] - [int](((4 + 24 + 48 * $fromRight) * $density))
+            $x = [int]$Matches[3] - [int](((12 + 24 + 48 * $fromRight) * $density))
             $y = [int]$Matches[2] + [int](28 * $density)
             Shell "input tap $x $y" | Out-Null
             "at $x,$y in the keyboard window"
@@ -350,12 +352,53 @@ try {
         $shown = (Shell 'dumpsys input_method') -match 'mInputShown=true'
         $bar = $shown -and ((Shell 'dumpsys input_method') -match 'DictationKeyboard')
         # With gestures, Android draws the buttons that fold the keyboard and switch it inside
-        # the keyboard's window: their strip starts under the bar, 56 dp high, never on it.
+        # the keyboard's window: their strip starts under the bar and its keys, 188 dp high, never on them.
         $above = $true; $strip = 'Android draws no buttons in the keyboard window here'
         if ((Shell 'dumpsys input_method') -match 'mImeDrawsImeNavBar=true mNavigationBarFrame=\S+ \S+ \S+ \d+,(\d+)-') {
-            $top = [int]$Matches[1]; $above = $top -ge [int](56 * $density) - 1
-            $strip = "Android's buttons start $top px down the keyboard window, the bar is $([int](56 * $density)) px high"
+            $top = [int]$Matches[1]; $above = $top -ge [int](188 * $density) - 1
+            $strip = "Android's buttons start $top px down the keyboard window, the bar and its keys are $([int](188 * $density)) px high"
         }
+        # The text just copied, offered in the bar: a word typed in the field, then cut from it,
+        # comes back when the bar's offer is touched, written by the keyboard itself. The offer
+        # stands a few seconds only: its place is worked out before the cut. The field is left empty.
+        $cut = $false; $pasted = $false
+        $w = Shell 'dumpsys window InputMethod'
+        if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
+            $offer = "$([int]$Matches[1] + [int](140 * $density)) $([int]$Matches[2] + [int](28 * $density))"
+            Shell 'input text deckle; input keycombination 113 29; input keycombination 113 52' | Out-Null
+            Start-Sleep 1
+            $cut = -not (Test-Node '^deckle$')
+            Shell "input tap $offer" | Out-Null
+            Start-Sleep 2
+            $pasted = Test-Node '^deckle$'
+        }
+        Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
+        # Under the bar: the copied texts, where the word cut above stands and a touch writes it;
+        # then the keys, where delete takes its last letter, and space and the slash are written.
+        # The keyboard keeps its height, so every place is counted from the same window.
+        $listed = $false; $deleted = $false; $typed = $false
+        if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
+            $left = [int]$Matches[1]; $right = [int]$Matches[3]; $barY = [int]$Matches[2] + [int](28 * $density)
+            $row1 = [int]$Matches[2] + [int](78 * $density); $row3 = [int]$Matches[2] + [int](166 * $density)
+            $column = $right - [int](36 * $density)
+            Shell "input tap $($left + [int](84 * $density)) $barY" | Out-Null
+            Start-Sleep 2
+            Save-Screen 'keyboard-copied-texts'
+            Shell "input tap $($left + [int](54 * $density)) $row1" | Out-Null
+            Start-Sleep 1
+            $listed = Test-Node '^deckle$'
+            Shell "input tap $($left + [int](36 * $density)) $barY" | Out-Null
+            Start-Sleep 1
+            Shell "input tap $column $row1" | Out-Null
+            Start-Sleep 1
+            $deleted = Test-Node '^deckl$'
+            # The space key stands between two characters at each side; the slash is the first at its right.
+            $space = [int](($left + $right - [int](44 * $density)) / 2)
+            Shell "input tap $space $row3; input tap $($right - [int](124 * $density)) $row3" | Out-Null
+            Start-Sleep 1
+            $typed = Test-Node '^deckl /$'
+        }
+        Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
         $how = & $tapBar 'Start' 0; $start = Get-Date
         $started = $false
         for ($i = 0; $i -lt 15 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
@@ -381,6 +424,11 @@ try {
         Start-Sleep 2
         $stopBack = ((Shell 'dumpsys input_method') -match 'mInputShown=true') -and (Test-Recording)
         $null = & $tapBar 'Stop' 0; $elapsed = ((Get-Date) - $start).TotalSeconds
+        # How the keys look in the dark theme, kept for the eye: nothing is checked on it.
+        Shell 'cmd uimode night yes' | Out-Null
+        Start-Sleep 3
+        Save-Screen 'keyboard-keys-dark'
+        Shell 'cmd uimode night no' | Out-Null
         $running = Test-StillRunning
         $log = (& $adb -e logcat -d -s Dictation) -join "`n"
         $way = if ($log -match 'started through StartActivity') { 'through StartActivity, as the tile does' } else { 'from the keyboard itself' }
@@ -388,9 +436,11 @@ try {
         Shell "ime set $before; ime disable $ime; am force-stop com.android.settings; settings put secure show_ime_with_hard_keyboard $hardKeyboard" | Out-Null
         $dictation = Get-Dictation
         $whole = $dictation.HeaderSeconds -gt $elapsed - 6
-        $ok = $asleep -and $bar -and $above -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
+        $ok = $asleep -and $bar -and $above -and $cut -and $pasted -and $listed -and $deleted -and $typed -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
         $ok, "not bound under another keyboard: $asleep, and again after switching away: $asleepAgain",
             "the bar stays above the buttons Android draws to fold and switch the keyboard: $above ($strip)",
+            "a word cut from the field: $cut; it comes back when the bar's offer of the copied text is touched: $pasted",
+            "a touch on the copied text, in the list, writes it: $listed; the delete key takes a letter: $deleted; the space key and the slash key write theirs: $typed",
             "the bar shows under the field: $bar; its microphone, touched $how, starts the dictation: $started ($way); Stop and Pause read on screen: $labels",
             "still recording after folding the keyboard, switching keyboard, leaving the app and 10 s locked: $lasted; the bar shows Stop on return: $stopBack",
             "microphone silenced or not opened: $silenced; service still running after the stop: $running",

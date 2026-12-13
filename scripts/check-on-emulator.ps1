@@ -342,7 +342,7 @@ try {
             if (Test-Node "^$label$") { Tap "^$label$"; return 'by its label' }
             $w = Shell 'dumpsys window InputMethod'
             if ($w -notmatch 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -and $w -notmatch 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') { throw "no keyboard window to touch $label" }
-            $x = [int]$Matches[3] - [int](((4 + 24 + 48 * $fromRight) * $density))
+            $x = [int]$Matches[3] - [int](((12 + 24 + 48 * $fromRight) * $density))
             $y = [int]$Matches[2] + [int](28 * $density)
             Shell "input tap $x $y" | Out-Null
             "at $x,$y in the keyboard window"
@@ -357,15 +357,17 @@ try {
             $top = [int]$Matches[1]; $above = $top -ge [int](56 * $density) - 1
             $strip = "Android's buttons start $top px down the keyboard window, the bar is $([int](56 * $density)) px high"
         }
-        # The clipboard in the bar: a word typed in the field, then cut from it, comes back when
-        # the bar's clipboard is touched, written by the keyboard itself. The field is left empty.
-        Shell 'input text deckle; input keycombination 113 29; input keycombination 113 52' | Out-Null
-        Start-Sleep 2
-        $cut = -not (Test-Node '^deckle$')
-        $pasted = $false
+        # The text just copied, offered in the bar: a word typed in the field, then cut from it,
+        # comes back when the bar's offer is touched, written by the keyboard itself. The offer
+        # stands a few seconds only: its place is worked out before the cut. The field is left empty.
+        $cut = $false; $pasted = $false
         $w = Shell 'dumpsys window InputMethod'
         if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
-            Shell "input tap $([int]$Matches[1] + [int](100 * $density)) $([int]$Matches[2] + [int](28 * $density))" | Out-Null
+            $offer = "$([int]$Matches[1] + [int](100 * $density)) $([int]$Matches[2] + [int](28 * $density))"
+            Shell 'input text deckle; input keycombination 113 29; input keycombination 113 52' | Out-Null
+            Start-Sleep 1
+            $cut = -not (Test-Node '^deckle$')
+            Shell "input tap $offer" | Out-Null
             Start-Sleep 2
             $pasted = Test-Node '^deckle$'
         }
@@ -405,7 +407,7 @@ try {
         $ok = $asleep -and $bar -and $above -and $cut -and $pasted -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
         $ok, "not bound under another keyboard: $asleep, and again after switching away: $asleepAgain",
             "the bar stays above the buttons Android draws to fold and switch the keyboard: $above ($strip)",
-            "a word cut from the field: $cut; it comes back when the bar's clipboard is touched: $pasted",
+            "a word cut from the field: $cut; it comes back when the bar's offer of the copied text is touched: $pasted",
             "the bar shows under the field: $bar; its microphone, touched $how, starts the dictation: $started ($way); Stop and Pause read on screen: $labels",
             "still recording after folding the keyboard, switching keyboard, leaving the app and 10 s locked: $lasted; the bar shows Stop on return: $stopBack",
             "microphone silenced or not opened: $silenced; service still running after the stop: $running",

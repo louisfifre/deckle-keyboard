@@ -60,9 +60,11 @@
     <string name="keyboard_name">Deckle Keyboard</string>
     <string name="keys_show">Show keys</string>
     <string name="keys_hide">Hide keys</string>
-    <string name="paste">Paste</string>
     <!-- Shown in place of a copied text that its app marked as sensitive, such as a password. -->
     <string name="paste_hidden">••••••</string>
+    <string name="clips_show">Show copied texts</string>
+    <string name="clips_hide">Hide copied texts</string>
+    <string name="clips_empty">Nothing copied yet</string>
     <string name="key_space">Space</string>
     <string name="key_delete">Delete</string>
     <string name="key_enter">Enter</string>

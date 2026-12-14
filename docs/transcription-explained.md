@@ -78,7 +78,8 @@ Deckle découpe avec un seuil calibré sur ta voix, puis rogne chaque énoncé a
 
 **À la fin, une notification discrète dit où en est le texte**, et rien quand tu n'as rien dit :
 
-- « Texte prêt » : tout est transcrit. Si une dictée coupée par l'arrêt de l'app vient d'être finie, elle le dit aussi.
+- « Texte copié » : tout est transcrit et copié. Elle ne fait que confirmer : elle part d'elle-même au bout de 3 secondes. Les autres te demandent un geste, et restent jusqu'à ce que tu les touches.
+- « Texte prêt » : tout est transcrit, mais pas copié. Si une dictée coupée par l'arrêt de l'app vient d'être finie, elle le dit aussi.
 - « Texte prêt, sauf une partie » : une partie attend encore son texte ; son son est gardé.
 - « Texte pas encore prêt » : rien n'a pu être transcrit ; le son est gardé. L'écran de l'app dit pourquoi.
 

@@ -37,7 +37,7 @@ Les réglages de l'app disent où le texte se fait : « Transcribes on: AI chip 
 
 ## Pour la puce d'IA du OnePlus 12 : poser l'encodeur compilé d'avance
 
-Sans ces deux fichiers, l'app transcrit sur le processeur. Ils sont faits sur le PC par la recette de `docs/chip-encoder-explained.md` : `encoder.bin` (1,2 Go) et `encoder.onnx`. Une seule fois, par câble, depuis le dossier qui les contient :
+La puce demande deux choses. D'abord un APK construit avec elle : `.\gradlew.bat :dictation:assembleDebug -Pchip=true`. Sans cette option, l'APK ne contient pas les bibliothèques de Qualcomm, et l'app transcrit sur le processeur ; `docs/chip-encoder-explained.md` dit pourquoi. Ensuite deux fichiers, sans lesquels l'app transcrit aussi sur le processeur. Ils sont faits sur le PC par la recette de `docs/chip-encoder-explained.md` : `encoder.bin` (1,2 Go) et `encoder.onnx`. Une seule fois, par câble, depuis le dossier qui les contient :
 
 ```
 adb shell mkdir -p /sdcard/Android/data/local.apps.dictation/files/model/sm8650

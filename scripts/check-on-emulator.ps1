@@ -689,7 +689,9 @@ try {
         # channel. It only confirmed the copy: it has gone by itself since.
         $told1 = $first.Told
         $own1 = @($first.Own)
-        $single1 = $own1.Count -eq 1 -and $own1[0] -match 'channel=dictation'
+        # Read while Android replaces it, the dump lists the same notification more than once: one key is one notification.
+        $keys1 = @($own1 | ForEach-Object { if ($_ -match 'key=([^:]+):') { $Matches[1] } } | Sort-Object -Unique)
+        $single1 = $keys1.Count -eq 1 -and -not @($own1 -notmatch 'channel=dictation').Count
         $gone1 = @(Get-AppNotifications).Count -eq 0
 
         Adb push $sounds[1].Path /data/local/tmp/test-microphone.wav | Out-Null

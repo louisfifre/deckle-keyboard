@@ -58,6 +58,8 @@ class RecordingService : Service() {
         private const val CHANNEL = "dictation"
         // The notification shows the end of the text: what fits on a few lines.
         private const val LAST_WORDS = 160
+        // How long the notification says that the text is copied, when it says nothing else.
+        private const val COPIED_TOLD_MS = 3_000L
         // What Android holds for the app between two reads: at least one second up to 96 kHz.
         // getMinBufferSize cannot tell, as it needs a rate and the rate is the microphone's.
         private const val BUFFER_BYTES = 192_000
@@ -768,7 +770,8 @@ class RecordingService : Service() {
     /**
      * What the dictation's notification says once the work has ended: one line, whether the text
      * is copied or ready, what came back from a dictation that was stopped, and whether a part is
-     * still missing; null when nothing was said.
+     * still missing; null when nothing was said. When it only says that the text is copied, it
+     * goes by itself after a few seconds: it confirms, and asks for nothing.
      */
     private fun told(): Notification? {
         val missing = Core.untranscribed(dictations(this).path, null).isNotEmpty()
@@ -797,7 +800,7 @@ class RecordingService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
-            .apply { if (text.isNotEmpty()) setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)) }
+            .apply { if (text.isNotEmpty()) setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)) else setTimeoutAfter(COPIED_TOLD_MS) }
             .setContentIntent(open)
             .setAutoCancel(true)
             // It stays an ongoing notification, as while the dictation ran. An app that passes

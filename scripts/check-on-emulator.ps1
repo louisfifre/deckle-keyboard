@@ -664,7 +664,15 @@ try {
             Tap '^Start$'
             Start-Sleep ([int]$sound.Seconds + 2)
             Tap '^Stop$'
-            Wait-Whole 180
+            # Waits for the whole text as Wait-Whole does, and reads the notifications meanwhile:
+            # the one that says the text is copied stays a few seconds, then goes by itself.
+            $started = Get-Date; $told = $false; $own = @(); $wholeAt = $null
+            do {
+                $now = Get-Text
+                if ($now.Whole -and -not $wholeAt) { $wholeAt = Get-Date }
+                if ((Get-Notifications) -match 'Text copied') { $told = $true; $own = @(Get-AppNotifications) }
+            } until ($told -or ($wholeAt -and ((Get-Date) - $wholeAt).TotalSeconds -gt 6) -or ((Get-Date) - $started).TotalSeconds -gt 180)
+            (Get-Text) | Add-Member -NotePropertyMembers @{ Told = $told; Own = $own } -PassThru
         }
         # A text matches a phrase when most of the phrase's words are in it.
         $fits = { param($text, $phrase)
@@ -677,10 +685,12 @@ try {
         $clip1 = Get-PhoneClipboard
         Open-App
         $shown1 = [bool](Find-Node ([regex]::Escape(($first.Text -split ' ')[0..2] -join ' ')))
-        $told1 = (Get-Notifications) -match 'Text copied'
-        # The end is told by the dictation's own notification: one notification, on its quiet channel.
-        $own1 = @(Get-AppNotifications)
+        # The end was told by the dictation's own notification: one notification, on its quiet
+        # channel. It only confirmed the copy: it has gone by itself since.
+        $told1 = $first.Told
+        $own1 = @($first.Own)
         $single1 = $own1.Count -eq 1 -and $own1[0] -match 'channel=dictation'
+        $gone1 = @(Get-AppNotifications).Count -eq 0
 
         Adb push $sounds[1].Path /data/local/tmp/test-microphone.wav | Out-Null
         Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
@@ -704,11 +714,11 @@ try {
         $clip3 = Get-PhoneClipboard
         $sounds | ForEach-Object { Remove-Item $_.Path }
 
-        $ok1 = $first.Whole -and (& $fits $first.Text $phrases[0]) -and (Test-Same $clip1 $first.Text) -and $shown1 -and $told1 -and $single1
+        $ok1 = $first.Whole -and (& $fits $first.Text $phrases[0]) -and (Test-Same $clip1 $first.Text) -and $shown1 -and $told1 -and $single1 -and $gone1
         $ok2 = $cleared -and $second.Whole -and (& $fits $second.Text $phrases[1]) -and (Test-Same $clip2 $second.Text) -and $shown2
         $ok3 = $clip2 -and (Test-Same $clip3 $clip2)
         ($ok1 -and $ok2 -and $ok3),
-            "1: text '$($first.Text)'; clipboard '$clip1'; shown: $shown1; notification says copied: $told1, in the dictation's one notification: $single1 ($($own1 -join ' / '))",
+            "1: text '$($first.Text)'; clipboard '$clip1'; shown: $shown1; notification says copied: $told1, in the dictation's one notification: $single1 ($($own1 -join ' / ')), gone by itself a few seconds later: $gone1",
             "2: frame empty right after the start: $cleared; text '$($second.Text)'; clipboard '$clip2'; shown: $shown2",
             "3: nothing said; clipboard after the stop: '$clip3'"
     }

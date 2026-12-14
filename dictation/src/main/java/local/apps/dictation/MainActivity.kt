@@ -18,6 +18,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.derivedStateOf
@@ -149,8 +150,8 @@ class MainActivity : ComponentActivity() {
         val transcribing = RecordingService.transcribing.also { version }
         val live = remember { Live() }
         val busy = recording || transcribing
-        // Material 3 moves a size with its spatial spring: the line comes back to its width with it.
-        val back = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        // The line comes back to its width fast, then settles: Material 3's emphasized decelerate curve, the maintainer's choice over a spring.
+        val back = remember { tween<Float>(300, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)) }
         if (busy) {
             LaunchedEffect(Unit) {
                 try { follow(live, back) } finally { live.level = 0f; live.working = false }
@@ -283,8 +284,8 @@ class MainActivity : ComponentActivity() {
      * 3's wavy line cannot do that: it keeps one height along its length and eases every change
      * of it, so the line is drawn here. At rest the line is narrower than the text. Once the voice
      * stops after words that have no text yet, it widens at an even pace while the silence that
-     * ends a sentence runs, and is as wide as the text when the sentence goes to the model;
-     * then it comes back to its width. The height carries the level, so it reads without
+     * ends a sentence runs, and is as wide as the text when that silence ends; it comes back
+     * to its width at once. The height carries the level, so it reads without
      * colour; with animations off the waves stand still and change height in steps. Everything
      * that moves is read at drawing time only, so that nothing recomposes at each frame.
      */
@@ -353,8 +354,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Where the next words will come. While the text of an utterance is being made, or the speech
-     * model loads, a line the size of a line of text stands after the text, and a soft light
+     * Where the next words will come. While the text of an utterance is being made, a line the size of a line of text stands after the text, and a soft light
      * runs along it. Material 3 has no component for a text on its way: its loading indicator
      * says that something loads, not where it will show. The line comes and goes on the effects
      * spring; with animations off it stands without its light.
@@ -424,7 +424,7 @@ class MainActivity : ComponentActivity() {
                 quietSince = if (RecordingService.holdsVoice && live.level < HEARD) quietSince.takeIf { it != 0L } ?: now else 0L
                 if (quietSince != 0L && !working) ((now - quietSince) / 1e6f / waitMs).coerceAtMost(1f) else null
             }
-            if (run != null) {
+            if (run != null && run < 1f) {
                 // The line widens at the pace of the silence, the same from its start to its end.
                 returning?.cancel()
                 live.spread.snapTo(run)

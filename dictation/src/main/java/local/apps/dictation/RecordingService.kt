@@ -104,8 +104,9 @@ class RecordingService : Service() {
             private set
 
         /**
-         * When the work the user waits on began (loading the model, making the text of an
-         * utterance), on the clock of [SystemClock.elapsedRealtime]; 0 when none runs.
+         * When the making of an utterance's text began, on the clock of
+         * [SystemClock.elapsedRealtime]; 0 when none is made. Loading the model is not told
+         * here: no words are on their way then, and the notice says it.
          */
         @Volatile
         var workingSince = 0L
@@ -579,14 +580,9 @@ class RecordingService : Service() {
         val libraries = applicationInfo.nativeLibraryDir
         Os.setenv("ADSP_LIBRARY_PATH", "$libraries;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp", true)
         val loadStarted = SystemClock.elapsedRealtime()
-        workingSince = loadStarted
-        val model = try {
-            // The AI chip is asked for: the core uses it only when its output agrees with the
-            // processor's on a known sound, and falls back on the processor otherwise.
-            Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
-        } finally {
-            workingSince = 0
-        }
+        // The AI chip is asked for: the core uses it only when its output agrees with the
+        // processor's on a known sound, and falls back on the processor otherwise.
+        val model = Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
         try {
             val engine = Core.engine(model)
             RecordingService.engine = engine

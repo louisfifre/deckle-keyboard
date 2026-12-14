@@ -288,6 +288,11 @@ try {
         Save-Screen 'dark-idle'
         Tap '^Settings$'
         Start-Sleep 2
+        # The sheet opens at half height: once the model has loaded, the line that tells where it
+        # runs pushes the version under the screen's bottom. The sheet is pulled up first.
+        $size = ((Shell 'wm size') -replace '(?s).*: (\d+)x(\d+)\s*$', '$1 $2') -split ' '
+        Shell "input swipe $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.75)) $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.25)) 300" | Out-Null
+        Start-Sleep 1
         $settings = (Find-Node '^Copy text when a dictation stops$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ }
         Save-Screen 'dark-settings'
         Shell 'input keyevent KEYCODE_BACK' | Out-Null

@@ -66,6 +66,7 @@
     <string name="key_space">Space</string>
     <string name="key_delete">Delete</string>
     <string name="key_enter">Enter</string>
+    <string name="key_undo">Undo</string>
     <string name="tile_idle">Tap to dictate</string>
     <string name="tile_recording">Recording</string>
     <string name="tile_suspended">Paused</string>

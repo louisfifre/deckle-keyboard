@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -36,7 +37,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -98,8 +98,9 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  *
  * Two buttons at the bar's left choose what shows under it. The keys: the end of the
  * dictation's text in a frame, delete and Enter at its right, and under it the space key
- * between the few characters a command line asks for. Sliding sideways from the space key
- * moves the cursor, and sliding left from the delete key deletes letters, then words. Or the
+ * between the few characters a command line asks for, and a key that takes back the last
+ * change. Sliding sideways from the space key moves the cursor, by letters, then by words,
+ * and sliding left from the delete key deletes letters, then words. Or the
  * texts copied while this keyboard is the chosen one, in place of all that; a touch writes
  * one whole into the field. For a few seconds after a copy, the bar also offers the text just
  * copied. The keyboard writes into the field itself, so the field's app never reads the
@@ -275,7 +276,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     /**
      * The keys, and the end of the dictation's text in the room they leave: delete and Enter in
      * a column under the microphone, and along the bottom the space key between the characters
-     * a command line asks for.
+     * a command line asks for, then the key that takes back the last change.
      */
     @Composable
     private fun Keys(words: String) {
@@ -289,11 +290,15 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                 }
                 Row(Modifier.fillMaxWidth().height(KEY_ROW)) {
                     for (char in LEFT_CHARS) CharKey(char)
-                    // A finger that slides sideways from the space key moves the cursor with it.
-                    Key(Modifier.weight(1f).fillMaxHeight(), slideStep = 8.dp, onSlide = ::moveCursor, onTap = { write(" ") }) {
-                        Icon(painterResource(R.drawable.space), stringResource(R.string.key_space))
-                    }
-                    for (char in RIGHT_CHARS) CharKey(char)
+                    // A finger that slides sideways from the space key moves the cursor with it:
+                    // letter by letter up to an end of a word, then word by word.
+                    Key(
+                        Modifier.weight(1f).fillMaxHeight(), slideStep = 8.dp,
+                        onSlide = { steps -> repeat(abs(steps)) { moveCursor(left = steps < 0) } }, onRelease = { movingWords = false },
+                        onTap = { write(" ") },
+                    ) { Icon(painterResource(R.drawable.space), stringResource(R.string.key_space)) }
+                    CharKey('/')
+                    Key(Modifier.width(KEY_ROW).fillMaxHeight(), onTap = ::undo) { Icon(painterResource(R.drawable.undo), stringResource(R.string.key_undo)) }
                 }
             }
             Column(Modifier.width(KEY_ROW).fillMaxHeight()) {
@@ -305,8 +310,8 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                     onTap = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
                 ) { Icon(painterResource(R.drawable.backspace), stringResource(R.string.key_delete)) }
                 // Ends the line where the field takes lines; where it takes one, does what its
-                // own Enter does (send, search), as any keyboard's. The one round key.
-                Key(Modifier.fillMaxWidth().weight(1f), round = true, repeats = true, onTap = { sendKeyChar('\n') }) {
+                // own Enter does (send, search), as any keyboard's.
+                Key(Modifier.fillMaxWidth().weight(1f), repeats = true, onTap = { sendKeyChar('\n') }) {
                     Icon(painterResource(R.drawable.enter), stringResource(R.string.key_enter))
                 }
             }
@@ -344,16 +349,15 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     }
 
     /**
-     * A key: a tonal button in Material 3's colours, square with round corners, or [round] for
-     * the one that stands out, and squarer while pressed; it stands 2 dp inside its place, all
-     * of which takes the touch. A touch calls [onTap]. With [repeats], a finger that stays
+     * A key: a tonal button in Material 3's colours, square with round corners, and squarer
+     * while pressed; it stands 2 dp inside its place, all of which takes the touch. A touch calls [onTap]. With [repeats], a finger that stays
      * calls it again and again. With a [slideStep], a finger that slides sideways calls
      * [onSlide] at each step, with the steps made since the last call (negative to the left),
      * and the touch then counts for nothing else. [onRelease] is called when the finger leaves.
      */
     @Composable
     private fun Key(
-        modifier: Modifier, round: Boolean = false,
+        modifier: Modifier,
         repeats: Boolean = false, slideStep: Dp = 0.dp, onSlide: (Int) -> Unit = {}, onRelease: () -> Unit = {}, onTap: () -> Unit,
         content: @Composable () -> Unit,
     ) {
@@ -410,7 +414,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         ) {
             Box(
                 Modifier.fillMaxSize().padding(2.dp)
-                    .clip(if (pressed) MaterialTheme.shapes.small else if (round) CircleShape else MaterialTheme.shapes.medium)
+                    .clip(if (pressed) MaterialTheme.shapes.small else MaterialTheme.shapes.medium)
                     .background(if (pressed) colors.onSecondaryContainer.copy(alpha = 0.1f).compositeOver(colors.secondaryContainer) else colors.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) { CompositionLocalProvider(LocalContentColor provides colors.onSecondaryContainer, content) }
@@ -451,23 +455,49 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         cursor = newEnd
     }
 
+    /** Whether the finger sliding from the space key has reached an end of a word, and now moves by whole words; and which way it last went. */
+    private var movingWords = false
+    private var movingLeft = false
+
     /**
-     * Moves the cursor by [steps] characters, to the left when negative, and never past an end
-     * of the text. A field that does not say where its cursor stands gets arrow keys instead.
+     * One step of the finger sliding from the space key, to the left when [left]: one character,
+     * until an end of a word is reached; from then on, a whole word. A change of direction
+     * starts again with characters, for a fine setting. Never past an end of the text. A field
+     * that does not say where its cursor stands gets an arrow key instead.
      */
-    private fun moveCursor(steps: Int) {
+    private fun moveCursor(left: Boolean) {
         val field = currentInputConnection ?: return
-        val left = steps < 0
         if (cursor < 0) {
-            repeat(abs(steps)) { sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT) }
+            sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
             return
         }
-        val room = (if (left) field.getTextBeforeCursor(-steps, 0) else field.getTextAfterCursor(steps, 0))?.length ?: 0
-        val by = minOf(abs(steps), room)
-        if (by == 0) return
+        if (left != movingLeft) movingWords = false
+        movingLeft = left
+        // The text on the way, read in the direction of the move: its first character is the nearest.
+        val ahead = (if (left) field.getTextBeforeCursor(200, 0)?.reversed() else field.getTextAfterCursor(200, 0)) ?: return
+        if (ahead.isEmpty()) return
+        val by = if (movingWords) {
+            // The spaces on the way, then the word after them.
+            val word = ahead.indexOfFirst { !it.isWhitespace() }
+            val end = if (word < 0) -1 else ahead.drop(word).indexOfFirst { it.isWhitespace() }
+            if (end < 0) ahead.length else word + end
+        } else if (ahead.length >= 2 && Character.isSurrogate(ahead[0]) && Character.isSurrogate(ahead[1])) 2 else 1
+        movingWords = movingWords || by == ahead.length || ahead[by].isWhitespace()
         // The field's app answers later: the place is counted here meanwhile, for the next step.
         cursor += if (left) -by else by
         field.setSelection(cursor, cursor)
+    }
+
+    /**
+     * Asks the field to take back its last change, the way a keyboard with keys does: Ctrl+Z,
+     * which the field's app answers or not.
+     */
+    private fun undo() {
+        val field = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            field.sendKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON))
+        }
     }
 
     /** Whether the finger sliding from the delete key has reached the start of a word, and now deletes whole words. */
@@ -547,9 +577,8 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         private val BAR_HEIGHT = 56.dp
         // The side of a key's place: the key itself is 40 dp, as the bar's buttons are.
         private val KEY_ROW = 44.dp
-        // The characters a command line asks for, at the left and at the right of the space key.
+        // The characters a command line asks for at the left of the space key; the slash stands at its right.
         private val LEFT_CHARS = listOf('@', '$')
-        private val RIGHT_CHARS = listOf('/', '.')
 
         /** The tile's way: a window without content, which Android lets open the microphone. */
         fun startThroughActivity(service: android.content.Context) {

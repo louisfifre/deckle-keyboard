@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The AI chip and the graphics chip of Qualcomm phones run only through Qualcomm's own runtime,
+// which is closed. A build carries it only when asked, with -Pchip=true; without it, the APK
+// holds free software only and the speech model runs on the processor. A published APK is
+// built without it: scripts/publish-release.ps1 refuses one that carries it.
+val chip = providers.gradleProperty("chip").orNull == "true"
+
 android {
     namespace = "local.apps.dictation"
     // 37.2: the current Compose libraries ask for 37.1 or later to compile; the target stays 36.
@@ -16,6 +22,8 @@ android {
         targetSdk = 36
         versionCode = 23
         versionName = "0.14.1"
+        // The ABIs the Rust core is built for; ONNX Runtime's plain build comes with more.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildFeatures { compose = true }
@@ -33,18 +41,21 @@ android {
     }
 
     sourceSets["main"].jniLibs.directories.add("build/rustJniLibs")
-    sourceSets["main"].jniLibs.directories.add("build/emulatorOnnxRuntime")
-    sourceSets["main"].assets.directories.add("build/qualcommNotice")
+    if (chip) {
+        sourceSets["main"].jniLibs.directories.add("build/emulatorOnnxRuntime")
+        sourceSets["main"].assets.directories.add("build/qualcommNotice")
+    }
 
-    // The native libraries are written out at install, not read from inside the APK: the AI
-    // chip loads its part of Qualcomm's runtime (the "skel" libraries) by file path, from the
-    // folder the app names to it.
+    // The native libraries are written out at install, not read from inside the APK: the Rust
+    // core loads ONNX Runtime by file path, and the AI chip loads its part of Qualcomm's
+    // runtime (the "skel" libraries) the same way, from the folder the app names to it.
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
-// ONNX Runtime runs the speech model. On the phone, its build with Qualcomm's QNN provider,
+// ONNX Runtime runs the speech model: its plain build, for the phone and the emulator alike.
+// With the chip asked for, the phone takes its build with Qualcomm's QNN provider instead,
 // which brings Qualcomm's runtime for the AI chip (com.qualcomm.qti:qnn-runtime); it exists
-// for arm64 only. The emulator (x86_64) takes the plain build's library, copied beside the Rust core.
+// for arm64 only, so the emulator (x86_64) takes the plain build's library, copied beside the Rust core.
 val onnxRuntime = "1.29.0"
 val emulatorOnnxRuntime: Configuration by configurations.creating
 // Qualcomm's runtime again, only to read its notice and license out of its archive: its terms
@@ -57,9 +68,13 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:$onnxRuntime")
-    emulatorOnnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntime@aar")
-    qualcommRuntime("com.qualcomm.qti:qnn-runtime:2.42.0@aar")
+    if (chip) {
+        implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:$onnxRuntime")
+        emulatorOnnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntime@aar")
+        qualcommRuntime("com.qualcomm.qti:qnn-runtime:2.42.0@aar")
+    } else {
+        implementation("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntime")
+    }
 }
 
 // The Rust core (rust/dictation-android) is built for each ABI the APK carries, with the NDK's
@@ -83,16 +98,17 @@ mapOf("aarch64-linux-android" to "arm64-v8a", "x86_64-linux-android" to "x86_64"
     }
     buildRust { dependsOn(buildOne) }
 }
-val copyEmulatorOnnxRuntime = tasks.register<Copy>("copyEmulatorOnnxRuntime") {
-    from(zipTree(emulatorOnnxRuntime.singleFile)) { include("jni/x86_64/libonnxruntime.so") }
-    eachFile { path = name }
-    includeEmptyDirs = false
-    into(layout.buildDirectory.dir("emulatorOnnxRuntime/x86_64"))
+if (chip) {
+    val copyEmulatorOnnxRuntime = tasks.register<Copy>("copyEmulatorOnnxRuntime") {
+        from(zipTree(emulatorOnnxRuntime.singleFile)) { include("jni/x86_64/libonnxruntime.so") }
+        eachFile { path = name }
+        includeEmptyDirs = false
+        into(layout.buildDirectory.dir("emulatorOnnxRuntime/x86_64"))
+    }
+    val copyQualcommNotice = tasks.register<Copy>("copyQualcommNotice") {
+        from(zipTree(qualcommRuntime.singleFile)) { include("NOTICE.txt", "LICENSE.pdf") }
+        into(layout.buildDirectory.dir("qualcommNotice/licenses/qualcomm"))
+    }
+    buildRust { dependsOn(copyEmulatorOnnxRuntime, copyQualcommNotice) }
 }
-buildRust { dependsOn(copyEmulatorOnnxRuntime) }
-val copyQualcommNotice = tasks.register<Copy>("copyQualcommNotice") {
-    from(zipTree(qualcommRuntime.singleFile)) { include("NOTICE.txt", "LICENSE.pdf") }
-    into(layout.buildDirectory.dir("qualcommNotice/licenses/qualcomm"))
-}
-buildRust { dependsOn(copyQualcommNotice) }
 tasks.named("preBuild") { dependsOn(buildRust) }

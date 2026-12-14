@@ -63,11 +63,19 @@ $null = New-Item -ItemType Directory $out
 
 Write-Host 'Build the release APK'
 Push-Location $root
-try { & .\gradlew.bat --quiet :dictation:assembleRelease; Invoke-Native 'gradlew assembleRelease' }
+try { & .\gradlew.bat --quiet :dictation:assembleRelease '-Pchip=false'; Invoke-Native 'gradlew assembleRelease' }
 finally { Pop-Location }
 $apkName = "deckle-keyboard-$version.apk"
 $apk = Join-Path $out $apkName
 Copy-Item (Join-Path $root 'dictation/build/outputs/apk/release/dictation-release.apk') $apk
+
+# A published APK holds free software only. Qualcomm's runtime, which is closed, is in a build
+# only when it is asked for with -Pchip=true, for the maintainer's own phone.
+Write-Host 'Check that it carries no closed library'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::OpenRead($apk)
+try { $closed = @($archive.Entries | Where-Object { $_.FullName -match '/libQnn|^assets/licenses/qualcomm/' }) } finally { $archive.Dispose() }
+if ($closed.Count) { throw "The APK carries Qualcomm's runtime ($($closed[0].FullName)): a release is built without it." }
 
 Write-Host 'Check the key that signs it'
 $sdk = (Get-Content (Join-Path $root 'local.properties') | Where-Object { $_ -match '^sdk\.dir=' }) -replace '^sdk\.dir=', '' -replace '\\\\', '\' -replace '\\:', ':'

@@ -379,9 +379,10 @@ try {
         }
         Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
         # Under the bar: the copied texts, where the word cut above stands and a touch writes it;
-        # then the keys, where delete takes its last letter, and space and the slash are written.
+        # then the keys, where delete takes its last letter, undo gives it back, and space and
+        # the slash are written.
         # The keyboard keeps its height, so every place is counted from the same window.
-        $listed = $false; $deleted = $false; $typed = $false
+        $listed = $false; $deleted = $false; $undone = $false; $typed = $false
         if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
             $left = [int]$Matches[1]; $right = [int]$Matches[3]; $barY = [int]$Matches[2] + [int](28 * $density)
             $row1 = [int]$Matches[2] + [int](78 * $density); $row3 = [int]$Matches[2] + [int](166 * $density)
@@ -397,11 +398,14 @@ try {
             Shell "input tap $column $row1" | Out-Null
             Start-Sleep 1
             $deleted = Test-Node '^deckl$'
-            # The space key stands between two characters at each side; the slash is the first at its right.
+            Shell "input tap $($right - [int](80 * $density)) $row3" | Out-Null
+            Start-Sleep 1
+            $undone = Test-Node '^deckle$'
+            # The space key stands between two keys at each side; the slash is the first at its right.
             $space = [int](($left + $right - [int](44 * $density)) / 2)
             Shell "input tap $space $row3; input tap $($right - [int](124 * $density)) $row3" | Out-Null
             Start-Sleep 1
-            $typed = Test-Node '^deckl /$'
+            $typed = Test-Node '^deckle /$'
         }
         Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
         $how = & $tapBar 'Start' 0; $start = Get-Date
@@ -441,11 +445,11 @@ try {
         Shell "ime set $before; ime disable $ime; am force-stop com.android.settings; settings put secure show_ime_with_hard_keyboard $hardKeyboard" | Out-Null
         $dictation = Get-Dictation
         $whole = $dictation.HeaderSeconds -gt $elapsed - 6
-        $ok = $asleep -and $bar -and $above -and $cut -and $pasted -and $listed -and $deleted -and $typed -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
+        $ok = $asleep -and $bar -and $above -and $cut -and $pasted -and $listed -and $deleted -and $undone -and $typed -and $started -and $stopShown -and $asleepAgain -and $lasted -and $stopBack -and -not $running -and -not $silenced -and $whole
         $ok, "not bound under another keyboard: $asleep, and again after switching away: $asleepAgain",
             "the bar stays above the buttons Android draws to fold and switch the keyboard: $above ($strip)",
             "a word cut from the field: $cut; it comes back when the bar's offer of the copied text is touched: $pasted",
-            "a touch on the copied text, in the list, writes it: $listed; the delete key takes a letter: $deleted; the space key and the slash key write theirs: $typed",
+            "a touch on the copied text, in the list, writes it: $listed; the delete key takes a letter: $deleted; the undo key gives it back: $undone; the space key and the slash key write theirs: $typed",
             "the bar shows under the field: $bar; its microphone, touched $how, starts the dictation: $started ($way); Stop and Pause read on screen: $labels",
             "still recording after folding the keyboard, switching keyboard, leaving the app and 10 s locked: $lasted; the bar shows Stop on return: $stopBack",
             "microphone silenced or not opened: $silenced; service still running after the stop: $running",

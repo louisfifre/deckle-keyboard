@@ -59,7 +59,18 @@ Tout est dans `Model::load`, dans `rust/dictation-core/src/parakeet.rs`.
 - Sinon, l'app fait comme avant : elle compile l'encodeur téléchargé sur le téléphone, à 10 s, et le vérifie de la même façon. Sur ton OnePlus 12, cette voie échoue au contrôle, et le processeur transcrit.
 - Dans les deux cas, ce que les réglages affichent (« AI chip », « Graphics chip » ou « Processor ») est ce qui a tourné.
 
-Les bibliothèques de Qualcomm que l'app embarque sont en version 2.42. Elles chargent le fichier compilé par QAIRT 2.40. [établi sur ton téléphone ; la recette publique demandait la même version des deux côtés]
+Les bibliothèques de Qualcomm que l'app embarque, quand elle est construite avec `-Pchip=true`, sont en version 2.42. Elles chargent le fichier compilé par QAIRT 2.40. [établi sur ton téléphone ; la recette publique demandait la même version des deux côtés]
+
+## Pourquoi la puce ne vient que sur demande
+
+Le 13 décembre 2026, tu as dit que tu ne voulais pas fournir de bibliothèques fermées avec tes apps. Le 14, avant la première publication, la construction a donc été séparée en deux. Les bibliothèques de Qualcomm sont fermées : leur licence ne permet de les distribuer que dans une application, sans leur code source.
+
+- **Un APK construit sans option ne les contient pas.** Il ne porte que du logiciel libre, et transcrit sur le processeur. C'est celui que `scripts/publish-release.ps1` publie ; le script refuse un APK qui les contiendrait.
+- **`-Pchip=true` les ajoute**, pour ton téléphone : `.\gradlew.bat :dictation:assembleDebug -Pchip=true`.
+- **Celui qui télécharge l'APK publié n'y perd rien aujourd'hui.** La puce ne calcule juste qu'avec les deux fichiers compilés d'avance, qui n'existent que pour le Snapdragon 8 Gen 3 et se posent par câble. [établi sur ton OnePlus 12 ; non essayé sur une autre puce]
+- **Prendre les bibliothèques déjà dans le téléphone ne marche pas.** Sur ton OnePlus 12, elles sont sous `/odm/lib64`, Android ne les ouvre pas aux applications (aucune n'est dans ses listes `public.libraries`), et elles sont en version 2.13, quand ONNX Runtime 1.29 demande au moins la 2.42. [établi, lu sur le téléphone le 14 décembre ; le chargement lui-même n'a pas été essayé]
+
+Donner la puce à tout le monde demanderait un second APK qui porte ces bibliothèques, avec une permission ajoutée à la licence GPL pour elles, et les fichiers compilés à télécharger, un jeu par puce. [non fait ; le droit de redistribuer un fichier compilé par les outils de Qualcomm n'a pas été lu]
 
 ## Les mesures, sur ton OnePlus 12
 

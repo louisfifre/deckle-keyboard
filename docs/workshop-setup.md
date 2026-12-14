@@ -71,6 +71,8 @@ cd rust; cargo test; cd ..
 
 `cargo test` vérifie le cœur Rust sur le PC. Gradle construit ensuite ce cœur pour les deux processeurs Android (tâche `buildRust`), puis l'APK.
 
+Cet APK ne contient que du logiciel libre, et transcrit sur le processeur. Pour la puce d'IA d'un téléphone Qualcomm, ajoute `-Pchip=true` à la commande : Gradle prend alors les bibliothèques de Qualcomm, qui sont fermées. `docs/chip-encoder-explained.md` dit pourquoi elles ne viennent que sur demande.
+
 La première fois, le wrapper télécharge Gradle 9.9.3 dans `%USERPROFILE%\.gradle`. L'APK sort dans `dictation\build\outputs\apk\debug\dictation-debug.apk`.
 
 Piège rencontré : un démon Gradle (le processus que Gradle garde en mémoire entre deux constructions) garde les anciens chemins. Après un déplacement du SDK, `.\gradlew.bat --stop` le relance proprement.

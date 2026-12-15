@@ -33,7 +33,7 @@ function Invoke-Git {
 }
 
 # Compare links only for GitHub, whose URL scheme is known.
-$remote = (& git -C $root remote get-url origin 2>$null)
+$remote = (& git -C $root remote get-url github 2>$null)
 $gitHub = if ($remote -match 'github\.com[:/](?<path>[^/]+/[^/]+?)(\.git)?$') { "https://github.com/$($Matches.path)" }
 
 $tags = @(Invoke-Git tag --list "$tagPrefix*" |

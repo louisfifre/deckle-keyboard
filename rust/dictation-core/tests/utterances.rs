@@ -48,7 +48,7 @@ fn a_long_silence_between_two_sentences_ends_an_utterance() {
 
 #[test]
 fn a_hesitation_inside_a_sentence_does_not_split_it() {
-    let levels = [quiet(5.0), talk(4.0), quiet(1.2), talk(3.0), quiet(5.0)].concat();
+    let levels = [quiet(5.0), talk(4.0), quiet(0.6), talk(3.0), quiet(5.0)].concat();
     assert_eq!(spans(levels).len(), 1);
 }
 
@@ -89,7 +89,7 @@ fn an_utterance_after_a_long_silence_begins_after_a_pause() {
 
 #[test]
 fn a_breath_that_ends_a_long_utterance_is_not_a_pause() {
-    // After 26 s of speech, 1 s without a voice ends the utterance, and the sentence goes on.
+    // 1 s without a voice ends the utterance, and the sentence goes on: it is no paragraph.
     let found = spans([quiet(5.0), talk(26.0), quiet(1.0), talk(3.0), quiet(5.0)].concat());
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(!found[1].pause);
@@ -97,7 +97,7 @@ fn a_breath_that_ends_a_long_utterance_is_not_a_pause() {
 
 #[test]
 fn a_long_silence_after_a_long_utterance_is_a_pause() {
-    let found = spans([quiet(5.0), talk(26.0), quiet(5.0), talk(3.0), quiet(5.0)].concat());
+    let found = spans([quiet(5.0), talk(26.0), quiet(6.0), talk(3.0), quiet(5.0)].concat());
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[1].pause);
 }
@@ -294,22 +294,58 @@ fn spans_with(mut segmenter: Segmenter, levels: impl IntoIterator<Item = f32>) -
 }
 
 #[test]
-fn a_shorter_wait_ends_an_utterance_at_a_silence_the_default_keeps_inside() {
-    let levels = [quiet(5.0), talk(4.0), quiet(1.0), talk(3.0), quiet(5.0)].concat();
-    assert_eq!(spans_with(Segmenter::default(), levels.iter().copied()).len(), 1);
-    assert_eq!(spans_with(Segmenter::with_wait(600), levels).len(), 2);
+fn a_longer_cut_keeps_inside_an_utterance_a_silence_the_default_cuts_at() {
+    let levels = [quiet(5.0), talk(4.0), quiet(1.5), talk(3.0), quiet(5.0)].concat();
+    assert_eq!(spans_with(Segmenter::default(), levels.iter().copied()).len(), 2);
+    assert_eq!(spans_with(Segmenter::with_lengths(2000, 5000), levels).len(), 1);
 }
 
 #[test]
-fn a_shorter_wait_does_not_turn_a_short_silence_into_a_pause() {
+fn a_silence_shorter_than_the_paragraph_length_does_not_start_a_paragraph() {
     let levels = [quiet(5.0), talk(4.0), quiet(1.0), talk(3.0), quiet(3.0), talk(2.0), quiet(5.0)].concat();
-    let found = spans_with(Segmenter::with_wait(600), levels);
-    assert_eq!(found.iter().map(|s| s.pause).collect::<Vec<_>>(), vec![false, false, true]);
+    let found = spans_with(Segmenter::with_lengths(600, 5000), levels);
+    assert_eq!(found.iter().map(|s| s.pause).collect::<Vec<_>>(), vec![false, false, false]);
+}
+
+#[test]
+fn the_cut_silence_is_the_same_however_long_the_utterance() {
+    let block = [talk(4.4), quiet(0.6)].concat();
+    let levels = [quiet(5.0), block.repeat(5), quiet(2.0)].concat();
+    let found = spans_with(Segmenter::with_lengths(1000, 5000), levels);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_silence_of_the_cut_length_ends_an_utterance() {
+    let levels = [quiet(5.0), talk(3.0), quiet(1.0), talk(3.0), quiet(3.0)].concat();
+    let found = spans_with(Segmenter::with_lengths(1000, 5000), levels);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(!found[1].pause);
+}
+
+#[test]
+fn the_voice_resuming_after_the_paragraph_length_starts_a_paragraph() {
+    let after = |silence| {
+        let levels = [quiet(5.0), talk(3.0), quiet(silence), talk(3.0), quiet(3.0)].concat();
+        spans_with(Segmenter::with_lengths(1000, 5000), levels)
+    };
+    let long = after(6.0);
+    assert_eq!((long.len(), long[1].pause), (2, true));
+    let short = after(4.0);
+    assert_eq!((short.len(), short[1].pause), (2, false));
+}
+
+#[test]
+fn the_paragraph_length_is_always_longer_than_the_cut_length() {
+    let levels = [quiet(5.0), talk(3.0), quiet(2.0), talk(3.0), quiet(5.0)].concat();
+    let found = spans_with(Segmenter::with_lengths(2000, 1000), levels);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(!found[1].pause);
 }
 
 #[test]
 fn words_said_are_held_until_their_utterance_ends() {
-    let mut segmenter = Segmenter::with_wait(600);
+    let mut segmenter = Segmenter::with_lengths(600, 5000);
     let mut ended = Vec::new();
     for level in [quiet(5.0), talk(2.0)].concat() {
         ended.extend(segmenter.push(level));

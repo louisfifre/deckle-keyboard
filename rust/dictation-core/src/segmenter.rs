@@ -36,16 +36,9 @@ pub const MARGIN_FRAMES: u64 = 6; // 300 ms
 /// A span shorter than this in voiced frames is a click, not a word.
 const MIN_VOICED_FRAMES: u64 = 2;
 
-/// The silence that ends a span depends on how long the span already is: a short one waits the
-/// user's choice (2 s unless told), so that a hesitation does not split a sentence; past 15 s,
-/// the wait shrinks to 0.5 s at 28 s, so that the span ends at the next breath before it reaches
-/// the longest one. A shorter wait gives the text sooner and splits more hesitations.
-pub const DEFAULT_WAIT_MS: u32 = 2000;
-const SHORT_WAIT_FRAMES: u64 = FRAMES_PER_SECOND / 2;
-/// The silence after which the next span begins after a pause, whatever the wait.
-const PAUSE_FRAMES: u64 = 2 * FRAMES_PER_SECOND;
-const SHRINK_FROM_FRAMES: u64 = 15 * FRAMES_PER_SECOND;
-const SHRINK_TO_FRAMES: u64 = 28 * FRAMES_PER_SECOND;
+/// The silence that ends a span, and the one after which the voice starts a paragraph (defaults).
+pub const DEFAULT_CUT_MS: u32 = 1000;
+pub const DEFAULT_PARAGRAPH_MS: u32 = 5000;
 
 /// The longest span: what the speech model takes at once on every engine (30 s). A span that
 /// reaches it without a silence is cut at its quietest 200 ms within the last 8 s.
@@ -54,8 +47,8 @@ const QUIET_SEARCH_FRAMES: u64 = 8 * FRAMES_PER_SECOND;
 const QUIET_WIDTH_FRAMES: u64 = 4;
 
 /// A span of the sound to transcribe, in frames from the start of what the segmenter was given:
-/// `start` included, `end` excluded. `pause` says the span begins after a pause: at least 2 s
-/// without a voice since the span before. A breath that ends a long span is not one.
+/// `start` included, `end` excluded. `pause` says the span begins after a pause: more than the paragraph
+/// length without a voice since the span before. A breath that ends a long span is not one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
     pub start: u64,
@@ -82,8 +75,10 @@ pub struct Segmenter {
     /// The last voiced frame of the last span given back.
     last_voiced: Option<u64>,
     heard: bool,
-    /// The silence, in frames, that ends a short span.
-    wait: u64,
+    /// The silence, in frames, that ends a span.
+    cut: u64,
+    /// The silence, in frames, after which the next span starts a paragraph.
+    paragraph: u64,
 }
 
 impl Default for Segmenter {
@@ -95,15 +90,18 @@ impl Default for Segmenter {
             open: None,
             last_voiced: None,
             heard: false,
-            wait: u64::from(DEFAULT_WAIT_MS / FRAME_MS),
+            cut: u64::from(DEFAULT_CUT_MS / FRAME_MS),
+            paragraph: u64::from(DEFAULT_PARAGRAPH_MS / FRAME_MS),
         }
     }
 }
 
 impl Segmenter {
-    /// A segmenter whose short spans end after `wait_ms` of silence, at least one frame.
-    pub fn with_wait(wait_ms: u32) -> Segmenter {
-        Segmenter { wait: u64::from(wait_ms / FRAME_MS).max(1), ..Segmenter::default() }
+    /// A segmenter that cuts after `cut_ms` of silence and starts a paragraph after `paragraph_ms`, always longer.
+    pub fn with_lengths(cut_ms: u32, paragraph_ms: u32) -> Segmenter {
+        let cut = u64::from(cut_ms / FRAME_MS).max(1);
+        let paragraph = u64::from(paragraph_ms / FRAME_MS).max(cut + 1);
+        Segmenter { cut, paragraph, ..Segmenter::default() }
     }
 
     /// The level of a frame of 16-bit samples, in dB below full scale.
@@ -145,7 +143,7 @@ impl Segmenter {
         let Some(open) = &mut self.open else {
             if voiced {
                 let start = frame.saturating_sub(MARGIN_FRAMES).max(self.free_from);
-                let pause = self.last_voiced.is_some_and(|last| frame - last > PAUSE_FRAMES);
+                let pause = self.last_voiced.is_some_and(|last| frame - last > self.paragraph);
                 self.open = Some(Open { start, last_voiced: frame, voiced: 1, pause });
             }
             return None;
@@ -155,8 +153,7 @@ impl Segmenter {
             open.voiced += 1;
             self.heard |= open.voiced >= MIN_VOICED_FRAMES;
         }
-        let speech = open.last_voiced + 1 - open.start;
-        if frame - open.last_voiced >= wait_for(speech, self.wait) {
+        if frame - open.last_voiced >= self.cut {
             return self.close(frame + 1);
         }
         if frame + 1 - open.start >= MAX_SPAN_FRAMES {
@@ -234,17 +231,4 @@ impl Segmenter {
         sorted.sort_by(f32::total_cmp);
         sorted[((sorted.len() - 1) as f32 * BACKGROUND_QUANTILE) as usize]
     }
-}
-
-/// The silence, in frames, that ends a span holding `speech` frames up to its last voiced one,
-/// when a short span waits `wait` frames.
-fn wait_for(speech: u64, wait: u64) -> u64 {
-    if speech <= SHRINK_FROM_FRAMES || wait <= SHORT_WAIT_FRAMES {
-        return wait;
-    }
-    if speech >= SHRINK_TO_FRAMES {
-        return SHORT_WAIT_FRAMES;
-    }
-    let done = (speech - SHRINK_FROM_FRAMES) as f64 / (SHRINK_TO_FRAMES - SHRINK_FROM_FRAMES) as f64;
-    (wait as f64 - (wait - SHORT_WAIT_FRAMES) as f64 * done).round() as u64
 }

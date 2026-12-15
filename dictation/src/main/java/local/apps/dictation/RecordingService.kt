@@ -636,7 +636,7 @@ class RecordingService : Service() {
 
     /** Makes the text of one dictation, step by step, until it is whole or the app stops. */
     private fun transcribeOne(sound: File, model: Long) {
-        val handle = Core.openTranscriber(sound.path, Settings.sentenceEnd.value(this))
+        val handle = Core.openTranscriber(sound.path, Settings.cut.value(this), Settings.paragraph.value(this))
         // A dictation taken up after the app died may hold text from before: it counts as said.
         var said = sound !in recorded
         try {

@@ -45,13 +45,13 @@ $owner = $null
 if ($Publish) {
     if (@(& git -C $root status --porcelain).Count) { throw 'The working tree has changes: commit or drop them first.' }
     if ((& git -C $root branch --show-current) -ne 'main') { throw 'A release is cut from main.' }
-    & git -C $root fetch -q origin main --tags; Invoke-Native 'git fetch'
-    if ((& git -C $root rev-parse HEAD) -ne (& git -C $root rev-parse origin/main)) { throw 'main is not in step with origin/main: push or pull first.' }
-    $remote = & git -C $root remote get-url origin
-    if ($remote -notmatch 'github\.com[:/](?<path>[^/]+/[^/]+?)(\.git)?$') { throw "origin is not on GitHub: $remote" }
+    & git -C $root fetch -q github main --tags; Invoke-Native 'git fetch'
+    if ((& git -C $root rev-parse HEAD) -ne (& git -C $root rev-parse github/main)) { throw 'main is not in step with github/main: push or pull first.' }
+    $remote = & git -C $root remote get-url github
+    if ($remote -notmatch 'github\.com[:/](?<path>[^/]+/[^/]+?)(\.git)?$') { throw "the remote github is not on GitHub: $remote" }
     $owner = $Matches.path
-    & git -C $root ls-remote --exit-code --tags origin "refs/tags/$tag" *> $null
-    if ($LASTEXITCODE -ne 0) { throw "$tag is not on origin: push the tag first." }
+    & git -C $root ls-remote --exit-code --tags github "refs/tags/$tag" *> $null
+    if ($LASTEXITCODE -ne 0) { throw "$tag is not on GitHub: push the tag first." }
     & gh auth status --hostname github.com *> $null; Invoke-Native 'gh auth status'
     & gh release view $tag --repo $owner *> $null
     if ($LASTEXITCODE -eq 0) { throw "A GitHub release $tag already exists in $owner; look at it on GitHub, this script never replaces one." }
@@ -137,6 +137,7 @@ Write-Host "Released: https://github.com/$owner/releases/tag/$tag"
 if (@(& git -C $root status --porcelain -- CHANGELOG.md).Count) {
     & git -C $root add -- CHANGELOG.md; Invoke-Native 'git add'
     & git -C $root commit -q -m "docs(changelog): record $version"; Invoke-Native 'git commit'
-    & git -C $root push -q origin main; Invoke-Native 'git push'
+    & git -C $root push -q origin main; Invoke-Native 'git push origin'
+    & git -C $root push -q github main; Invoke-Native 'git push github'
     Write-Host 'CHANGELOG.md committed and pushed with main'
 }

@@ -8,7 +8,7 @@ This repository holds Deckle Keyboard, the maintainer's Android dictation app: i
 
 Application code is written here, not taken from another application: looking at how one is made is allowed, copying is not. Each brick starts from the least code that does its job, and leaves an explanation of its choices in `docs/`, in French, for the maintainer, who learns from code that exists.
 
-The repository lives on GitHub. A release comes only from the publish script, and making a release or the repository public is the maintainer's decision.
+The repository lives in the private git, the remote `origin`, which receives every branch and tag; GitHub, the remote `github`, receives only main and its tags. A release comes only from the publish script, and making a release or the repository public is the maintainer's decision.
 
 Before you build or judge a screen, read the Material 3 skill, `.agents/skills/material-3/SKILL.md`, and the Material 3 pages it sends you to.
 

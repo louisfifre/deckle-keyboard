@@ -20,8 +20,8 @@ android {
         // first version where a microphone foreground service is declared as such.
         minSdk = 34
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.15.0"
+        versionCode = 26
+        versionName = "0.15.1"
         // The ABIs the Rust core is built for; ONNX Runtime's plain build comes with more.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

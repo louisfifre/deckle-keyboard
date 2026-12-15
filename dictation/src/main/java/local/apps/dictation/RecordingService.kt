@@ -66,10 +66,9 @@ class RecordingService : Service() {
         // The encoder on the processor: the big cores of a phone, not the small ones.
         private const val THREADS = 4
         private const val NO_VOICE_MS = 5_000L
-        // Written into the sound at a suspension: longer than the silence that ends an utterance
-        // (2 s, plus what is kept after its last word), so that the words before and after it
-        // never join in one utterance, and the words after it open a paragraph.
-        private const val SUSPENSION_SILENCE_MS = 2_500
+        // Written into the sound at a suspension: longer than the longest paragraph pause (8 s), so
+        // that the words after it always open a paragraph and never join the words before it.
+        private const val SUSPENSION_SILENCE_MS = 9_000
 
         fun dictations(context: Context) = File(context.filesDir, "dictations")
         fun model(context: Context) = File(context.getExternalFilesDir(null), "model")

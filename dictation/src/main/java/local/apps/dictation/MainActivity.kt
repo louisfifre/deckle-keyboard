@@ -104,7 +104,7 @@ import kotlinx.coroutines.delay
 /**
  * One screen, made for several dictations in a row: the frame of the text, and at the bottom a
  * docked toolbar with Settings, Copy and the button that starts and stops a dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
- * a voice, and widens while the silence that ends a sentence runs; a waiting line stands in the
+ * a voice, and widens while the cut silence runs; a waiting line stands in the
  * frame where the next words will come, and they come in with a fade. Nothing else is written on the screen: when the app has something to tell, a symbol
  * shows in the frame's corner, and a touch says it in words. While the speech model is missing,
  * one button fetches it, and the download shows its progress.
@@ -283,8 +283,8 @@ class MainActivity : ComponentActivity() {
      * waves as high as the voice is loud, highest in the middle and still at both ends. Material
      * 3's wavy line cannot do that: it keeps one height along its length and eases every change
      * of it, so the line is drawn here. At rest the line is narrower than the text. Once the voice
-     * stops after words that have no text yet, it widens at an even pace while the silence that
-     * ends a sentence runs, and is as wide as the text when that silence ends; it comes back
+     * stops after words that have no text yet, it widens at an even pace while the cut silence
+     * runs, and is as wide as the text when that silence ends; it comes back
      * to its width at once. The height carries the level, so it reads without
      * colour; with animations off the waves stand still and change height in steps. Everything
      * that moves is read at drawing time only, so that nothing recomposes at each frame.
@@ -403,14 +403,14 @@ class MainActivity : ComponentActivity() {
      */
     private suspend fun follow(live: Live, back: AnimationSpec<Float>): Unit = coroutineScope {
         val still = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        val waitMs = Settings.sentenceEnd.value(this@MainActivity).toFloat()
+        val waitMs = Settings.cut.value(this@MainActivity).toFloat()
         live.spread.snapTo(0f)
         var last = withFrameNanos { it }
         // When the voice stopped after words that have no text yet; 0 while it speaks or nothing waits.
         var quietSince = 0L
         var returning: Job? = null
         while (true) {
-            // How far the silence that ends a sentence has run, from 0 to 1; null while none runs.
+            // How far the cut silence has run, from 0 to 1; null while none runs.
             val run = withFrameNanos { now ->
                 val heard = RecordingService.level
                 live.level = if (still) heard else live.level + (heard - live.level) * FOLLOW
@@ -508,7 +508,8 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.toggleable(on, role = Role.Switch) { setting.set(this@MainActivity, it); version++ },
                     )
                 }
-                SentenceEnd(colors)
+                Length(colors, R.string.settings_cut, R.string.settings_cut_help, Settings.cut)
+                Length(colors, R.string.settings_paragraph, null, Settings.paragraph)
                 Spacer(Modifier.height(8.dp))
                 Info(
                     R.string.settings_model,
@@ -523,15 +524,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The silence that ends a sentence, one of a few values side by side. */
+    /** A length in seconds, one of a few values side by side. */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun SentenceEnd(colors: androidx.compose.material3.ListItemColors) {
-        val setting = Settings.sentenceEnd
+    private fun Length(colors: androidx.compose.material3.ListItemColors, title: Int, help: Int?, setting: Settings.Choice) {
         val chosen = setting.value(this).also { version }
         ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_sentence_end)) },
-            supportingContent = { Text(stringResource(R.string.settings_sentence_end_help)) },
+            headlineContent = { Text(stringResource(title)) },
+            supportingContent = help?.let { { Text(stringResource(it)) } },
             colors = colors,
         )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -540,7 +540,7 @@ class MainActivity : ComponentActivity() {
                     selected = ms == chosen,
                     onClick = { setting.set(this@MainActivity, ms); version++ },
                     shape = SegmentedButtonDefaults.itemShape(i, setting.values.size),
-                ) { Text(stringResource(R.string.settings_sentence_end_seconds, NumberFormat.getInstance().format(ms / 1000.0))) }
+                ) { Text(stringResource(R.string.settings_seconds, NumberFormat.getInstance().format(ms / 1000.0))) }
             }
         }
     }

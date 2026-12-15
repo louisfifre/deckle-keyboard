@@ -104,6 +104,8 @@ pub struct Transcriber {
     segmenter: Segmenter,
     /// What the voice detector remembers of the sound read so far.
     listening: Listening,
+    /// The voice detector failed during this take: the rest counts as voice, cut only at the longest span.
+    deaf: bool,
     whole: bool,
     pause: bool,
 }
@@ -142,6 +144,7 @@ impl Transcriber {
             buffer_start: journal_now.done_until,
             segmenter: Segmenter::default(),
             listening: Listening::default(),
+            deaf: false,
             whole: journal_now.whole,
             pause: journal_now.pause,
         })
@@ -156,10 +159,9 @@ impl Transcriber {
         self.whole
     }
 
-    /// Short spans end after `wait_ms` of silence (see `Segmenter::with_wait`). Called before the
-    /// first step: it starts the cutting afresh.
-    pub fn set_wait(&mut self, wait_ms: u32) {
-        self.segmenter = Segmenter::with_wait(wait_ms);
+    /// Sets the cut and paragraph silences in ms (see `Segmenter::with_lengths`); called before the first step.
+    pub fn set_lengths(&mut self, cut_ms: u32, paragraph_ms: u32) {
+        self.segmenter = Segmenter::with_lengths(cut_ms, paragraph_ms);
     }
 
     /// Whether words were heard in the sound read so far that have no text yet.
@@ -188,7 +190,17 @@ impl Transcriber {
             let heard_frames = heard.chunks((MODEL_RATE * FRAME_MS / 1000) as usize);
             for (frame, heard) in samples.chunks_exact(self.frame_samples as usize).zip(heard_frames) {
                 self.read_until += self.frame_samples;
-                let voiced = model.hears(&mut self.listening, heard)?;
+                let voiced = if self.deaf {
+                    true
+                } else {
+                    match model.hears(&mut self.listening, heard) {
+                        Ok(voiced) => voiced,
+                        Err(_) => {
+                            self.deaf = true;
+                            true
+                        }
+                    }
+                };
                 if let Some(span) = self.segmenter.push_judged(Segmenter::level_db(frame), voiced) {
                     self.transcribe(model, span, &mut step)?;
                 }

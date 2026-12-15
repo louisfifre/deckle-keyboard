@@ -236,11 +236,11 @@ pub fn freeModel<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, model: jlong) 
 // ── The text of a dictation ──────────────────────────────────────────────────────────────────
 
 #[jni_mangle("local.apps.dictation.Core")]
-pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: JString<'l>, wait_ms: jint) -> jlong {
+pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: JString<'l>, cut_ms: jint, paragraph_ms: jint) -> jlong {
     env.with_env(|env| {
         let sound = path_of(env, &sound)?;
         let opened = Transcriber::open(&sound).map(|mut t| {
-            t.set_wait(wait_ms.max(0) as u32);
+            t.set_lengths(cut_ms.max(0) as u32, paragraph_ms.max(0) as u32);
             Box::into_raw(Box::new(t)) as jlong
         });
         or_throw(env, opened)

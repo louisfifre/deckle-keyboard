@@ -58,10 +58,10 @@ object Core {
     external fun freeModel(model: Long)
 
     /**
-     * Opens the text of the dictation whose sound is [sound], where its journal stops. A short
-     * utterance ends after [sentenceEndMs] of silence.
+     * Opens the text of the dictation whose sound is [sound], where its journal stops. An
+     * utterance ends after [cutMs] of silence, and the voice resuming after [paragraphMs] starts a paragraph.
      */
-    external fun openTranscriber(sound: String, sentenceEndMs: Int): Long
+    external fun openTranscriber(sound: String, cutMs: Int, paragraphMs: Int): Long
 
     /** Whether words were heard that have no text yet: their utterance has not ended. */
     external fun holdsVoice(transcriber: Long): Boolean

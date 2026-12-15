@@ -18,12 +18,11 @@ object Settings {
         fun set(context: Context, value: Int) = store(context).edit().putInt(key, value).apply()
     }
 
-    /**
-     * The silence, in milliseconds, that ends a sentence: its text comes that much sooner, and a
-     * hesitation that long splits it. Deckle waits 2 s; the phone waits 1 s unless told, since its
-     * AI chip makes a text in about a second.
-     */
-    val sentenceEnd = Choice("sentence_end_ms", 1000, listOf(600, 1000, 2000))
+    /** The silence, in milliseconds, that ends an utterance and sends its text. */
+    val cut = Choice("sentence_end_ms", 1000, listOf(600, 1000, 2000))
+
+    /** The pause, in milliseconds, after which the voice resuming starts a paragraph; always longer than the cut. */
+    val paragraph = Choice("paragraph_ms", 5000, listOf(3000, 5000, 8000))
 
     /** A dictation's text goes to the clipboard once it is whole. */
     val copyOnStop = Switch("copy_on_stop", true)

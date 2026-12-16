@@ -46,6 +46,7 @@ import java.text.NumberFormat
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.PI
 import kotlin.math.sin
@@ -73,6 +74,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FlexibleBottomAppBar
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -80,7 +82,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
@@ -295,7 +296,7 @@ class MainActivity : ComponentActivity() {
         val content: @Composable RowScope.() -> Unit = {
             Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.iconSizeFor(size)))
             Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(size)))
-            Text(stringResource(word), style = if (filled) ButtonDefaults.textStyleFor(size) else LocalTextStyle.current, maxLines = 1)
+            Text(stringResource(word), style = ButtonDefaults.textStyleFor(size), maxLines = 1)
         }
         val padding = ButtonDefaults.contentPaddingFor(size)
         if (filled) Button(
@@ -512,6 +513,21 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.toggleable(keep, role = Role.Switch) { Settings.keepSound.set(this@MainActivity, it); version++ },
                     )
                 } else {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.send_log)) },
+                        supportingContent = { Text(stringResource(R.string.send_log_help)) },
+                        leadingContent = { Icon(painterResource(R.drawable.send), null) },
+                        trailingContent = { Icon(painterResource(R.drawable.chevron_right), null) },
+                        colors = colors,
+                        modifier = Modifier.clickable { sendLog() },
+                    )
+                    HorizontalDivider()
+                    Text(
+                        stringResource(R.string.settings_information),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Info(
                         R.string.settings_model,
                         if (modelReady) stringResource(R.string.settings_model_ready, gigabytes(ModelDownload.total()))
@@ -521,12 +537,6 @@ class MainActivity : ComponentActivity() {
                         Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
                     }
                     Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.send_log)) },
-                        supportingContent = { Text(stringResource(R.string.send_log_help)) },
-                        colors = colors,
-                        modifier = Modifier.clickable { sendLog() },
-                    )
                 }
             }
         }
@@ -555,7 +565,7 @@ class MainActivity : ComponentActivity() {
     private fun Info(label: Int, value: String) {
         ListItem(
             headlineContent = { Text(stringResource(label)) },
-            supportingContent = { Text(value) },
+            trailingContent = { Text(value, style = MaterialTheme.typography.labelSmall) },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         )
     }

@@ -13,7 +13,6 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -54,6 +53,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +80,8 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -94,6 +96,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +104,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -112,7 +117,7 @@ import kotlinx.coroutines.delay
  * docked toolbar with Settings, Copy and the button that starts and stops a dictation. While it records, a wavy line above the toolbar shows whether the microphone hears
  * a voice, and widens while the cut silence runs; a waiting line stands in the
  * frame where the next words will come, and they come in with a fade. Nothing else is written on the screen: when the app has something to tell, a symbol
- * shows in the frame's corner, and a touch says it in words. While the speech model is missing,
+ * shows in the frame's corner, and a touch says it in words; an error is also told once in a snackbar. While the speech model is missing,
  * one button fetches it, and the download shows its progress.
  */
 class MainActivity : ComponentActivity() {
@@ -164,7 +169,11 @@ class MainActivity : ComponentActivity() {
             else if (noVoice) getString(R.string.no_voice) else told ?: RecordingService.notice.also { version }
         var noticeOpen by remember { mutableStateOf(false) }
         var settingsOpen by remember { mutableStateOf(false) }
-        val clearOnStart = Settings.clearOnStart.on(this).also { version }
+        val snackbar = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        val alert = notice?.takeIf { it != getString(R.string.model_loading) && it != getString(R.string.model_missing_note) }
+        LaunchedEffect(alert) { if (alert != null) snackbar.showSnackbar(alert) }
+        val state = stringResource(DictationKeyboard.stateWord(RecordingService.state.also { version }))
         val modelReady = ModelDownload.ready(this).also { version }
         val transcribing = RecordingService.transcribing.also { version }
         val live = remember { Live() }
@@ -179,16 +188,20 @@ class MainActivity : ComponentActivity() {
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (!modelReady) {
                     ModelDownloadControl(Modifier.navigationBarsPadding().padding(16.dp))
                 } else {
                     Toolbar(
                         recording = recording,
-                        canCopy = text.isNotEmpty(),
-                        canClear = !clearOnStart && text.isNotEmpty(),
+                        state = state,
+                        hasText = text.isNotEmpty(),
                         onSettings = { settingsOpen = true; EventLog.info("activity", "settings opened") },
-                        onCopy = { copy(text); Core.giveBack(dir) },
+                        onCopy = {
+                            if (!copy(text)) scope.launch { snackbar.showSnackbar(getString(R.string.copy_failed)) }
+                            Core.giveBack(dir)
+                        },
                         onClear = { Core.clear(dir); version++; EventLog.info("activity", "frame cleared") },
                         onDictate = {
                             refused = false
@@ -269,15 +282,15 @@ class MainActivity : ComponentActivity() {
      * word, since an icon alone was misread. Material 3 pairs a floating toolbar with a FAB, never
      * with an extended FAB, and four labelled buttons side by side do not fit a phone's width;
      * the docked toolbar spaces its items evenly instead. The dictation button is the one filled
-     * button, and its word says the action it takes now. Clear joins only when the frame no
-     * longer clears itself.
+     * button, at its own width in the middle, and its word says the action it takes now; [state]
+     * tells a screen reader where the dictation stands.
      */
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun Toolbar(
         recording: Boolean,
-        canCopy: Boolean,
-        canClear: Boolean,
+        state: String,
+        hasText: Boolean,
         onSettings: () -> Unit,
         onCopy: () -> Unit,
         onClear: () -> Unit,
@@ -287,13 +300,18 @@ class MainActivity : ComponentActivity() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             expandedHeight = TOOLBAR_HEIGHT,
         ) {
-            // Each control takes an equal share of the width, so three or four stand evenly.
-            val share = Modifier.weight(1f)
-            Action(R.drawable.settings, R.string.settings, share, onClick = onSettings)
-            // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-            Action(R.drawable.copy, R.string.copy, share, enabled = canCopy, onClick = onCopy)
-            if (canClear) Action(R.drawable.clear, R.string.clear, share, onClick = onClear)
-            Action(if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start, share, filled = true, onClick = onDictate)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Action(R.drawable.settings, R.string.settings, Modifier, onClick = onSettings)
+                // Android 13 and later confirm a copy themselves: the app adds no message of its own.
+                Action(R.drawable.copy, R.string.copy, Modifier, enabled = hasText, onClick = onCopy)
+            }
+            Action(
+                if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start,
+                Modifier.semantics { stateDescription = state }, filled = true, onClick = onDictate,
+            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Action(R.drawable.clear, R.string.clear, Modifier, enabled = hasText, onClick = onClear)
+            }
         }
     }
 
@@ -374,7 +392,7 @@ class MainActivity : ComponentActivity() {
         val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
         Text(
             text,
-            Modifier.fillMaxWidth().drawWithContent {
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.drawWithContent {
                 drawContent()
                 val veil = 1f - fade.value
                 val laid = layout[0]
@@ -533,17 +551,22 @@ class MainActivity : ComponentActivity() {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-                for ((label, setting) in listOf(R.string.settings_copy to Settings.copyOnStop, R.string.settings_clear to Settings.clearOnStart, R.string.settings_keep to Settings.keepSound)) {
+                for ((label, help, setting) in listOf(
+                    Triple(R.string.settings_copy, R.string.settings_copy_help, Settings.copyOnStop),
+                    Triple(R.string.settings_clear, R.string.settings_clear_help, Settings.clearOnStart),
+                    Triple(R.string.settings_keep, null, Settings.keepSound),
+                )) {
                     val on = setting.on(this@MainActivity).also { version }
                     ListItem(
                         headlineContent = { Text(stringResource(label)) },
+                        supportingContent = help?.let { { Text(stringResource(it)) } },
                         trailingContent = { Switch(checked = on, onCheckedChange = null) },
                         colors = colors,
                         modifier = Modifier.toggleable(on, role = Role.Switch) { setting.set(this@MainActivity, it); version++ },
                     )
                 }
                 Length(colors, R.string.settings_cut, R.string.settings_cut_help, Settings.cut)
-                Length(colors, R.string.settings_paragraph, null, Settings.paragraph)
+                Length(colors, R.string.settings_paragraph, R.string.settings_paragraph_help, Settings.paragraph)
                 Spacer(Modifier.height(8.dp))
                 Info(
                     R.string.settings_model,
@@ -670,15 +693,16 @@ class MainActivity : ComponentActivity() {
     private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)
 
     /** Android carries a copied text in one transfer, which fails past about a million characters: then it says so. */
-    private fun copy(text: String) {
+    private fun copy(text: String): Boolean {
         try {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
             // Read back the way an app that pastes reads it: whether the clipboard holds it whole.
             EventLog.info("clipboard", "text copied: ${text.length} characters, the clipboard gives back ${clipboard.primaryClip?.getItemAt(0)?.text?.length}")
+            return true
         } catch (e: RuntimeException) {
             EventLog.error("clipboard", "text not copied: ${text.length} characters", e)
-            Toast.makeText(this, R.string.copy_failed, Toast.LENGTH_LONG).show()
+            return false
         }
     }
 

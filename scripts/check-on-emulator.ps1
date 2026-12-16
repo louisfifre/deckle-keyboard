@@ -300,10 +300,10 @@ try {
         Start-Sleep 2
         # The notice symbol may show: the first load of the model is told while it lasts.
         $controls = { param($screen) @($screen.Controls | Where-Object { $_ -ne 'Message' }) }
-        $toolbar = 'Copy (disabled)', 'Settings', 'Start'
+        $toolbar = 'Clear (disabled)', 'Copy (disabled)', 'Settings', 'Start'
         # On the empty frame, the only words are the controls' own.
-        $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Copy', 'Start'))
-        $recordingOk = -not (Compare-Object (& $controls $recording) ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
+        $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Copy', 'Start', 'Clear'))
+        $recordingOk = -not (Compare-Object (& $controls $recording) ('Clear (disabled)', 'Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
         $stoppedOk = -not (Compare-Object (& $controls $stopped) $toolbar)
         $settingsOk = 'Clear text when a dictation starts' -in $settings -and 'Speech model' -in $settings -and 'Version' -in $settings -and
             -not ($settings -match 'Remove|engine')

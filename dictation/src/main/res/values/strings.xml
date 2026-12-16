@@ -50,6 +50,9 @@
     <string name="engine_gpu">Graphics chip</string>
     <string name="engine_processor">Processor</string>
     <string name="settings_version">Version</string>
+    <string name="send_log">Send log</string>
+    <string name="send_log_help">Encrypted: only the developer can read it.</string>
+    <string name="send_log_failed">The log wasn\'t sent: %1$s</string>
 
     <string name="channel_name">Recording</string>
     <string name="notification_title">Recording</string>

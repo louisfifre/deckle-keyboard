@@ -6,6 +6,11 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.compose.foundation.clickable
+import androidx.core.content.FileProvider
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -113,6 +118,9 @@ class MainActivity : ComponentActivity() {
     // Bumped on each resume and each recording start or stop: the screen reloads when it changes.
     private var version by mutableIntStateOf(0)
 
+    /** A failure of an action of the screen, told like the other notices until its dialog closes. */
+    private var told by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -142,7 +150,7 @@ class MainActivity : ComponentActivity() {
         val text = Core.text(dir).also { version }
         // What the app has to tell, the most pressing first; null most of the time.
         val notice = if (refused) getString(R.string.mic_refused) else if (micTaken) getString(R.string.mic_taken)
-            else if (noVoice) getString(R.string.no_voice) else RecordingService.notice.also { version }
+            else if (noVoice) getString(R.string.no_voice) else told ?: RecordingService.notice.also { version }
         var noticeOpen by remember { mutableStateOf(false) }
         var settingsOpen by remember { mutableStateOf(false) }
         val clearOnStart = Settings.clearOnStart.on(this).also { version }
@@ -511,6 +519,12 @@ class MainActivity : ComponentActivity() {
                 }
                 Length(colors, R.string.settings_cut, R.string.settings_cut_help, Settings.cut)
                 Length(colors, R.string.settings_paragraph, null, Settings.paragraph)
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.send_log)) },
+                    supportingContent = { Text(stringResource(R.string.send_log_help)) },
+                    colors = colors,
+                    modifier = Modifier.clickable { sendLog() },
+                )
                 Spacer(Modifier.height(8.dp))
                 Info(
                     R.string.settings_model,
@@ -553,6 +567,41 @@ class MainActivity : ComponentActivity() {
             supportingContent = { Text(value) },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         )
+    }
+
+    /** Seals the event log off the main thread, then hands it to Android's share sheet. */
+    private fun sendLog() {
+        Thread {
+            try {
+                val folder = File(cacheDir, "shared")
+                folder.listFiles()?.forEach { it.delete() }
+                folder.mkdirs()
+                val bytes = Core.sealedEvents(File(filesDir, "events").path, EventLog.header(this))
+                val file = File(folder, "deckle-keyboard-log-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.age")
+                file.writeBytes(bytes)
+                runOnUiThread {
+                    try {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+                        val send = Intent(Intent.ACTION_SEND)
+                            .setType("application/octet-stream")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        send.clipData = ClipData.newRawUri(file.name, uri)
+                        startActivity(Intent.createChooser(send, getString(R.string.send_log)))
+                        EventLog.info("share", "sealed log handed to the share sheet: ${bytes.size} bytes")
+                    } catch (e: Exception) {
+                        sendFailed(e)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { sendFailed(e) }
+            }
+        }.start()
+    }
+
+    private fun sendFailed(e: Exception) {
+        EventLog.error("share", "sealed log not sent", e)
+        told = getString(R.string.send_log_failed, e.message ?: e.javaClass.simpleName)
     }
 
     private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)

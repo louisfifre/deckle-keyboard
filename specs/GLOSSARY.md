@@ -14,9 +14,9 @@ The phone's state when its screen is off or shows the lock screen, and no applic
 
 ### Suspend
 
-To stop the [listening](../../deckle/specs/dictation/GLOSSARY.md#listening) of a dictation for a while, on a gesture of the user, then take it up again in the same dictation. The button that does it reads "Pause", the word every button uses. Not reviewed by the maintainer.
+To stop the listening of a dictation for a while, on a gesture of the user, then take it up again in the same dictation. The button that does it reads "Pause", the word every button uses. Not reviewed by the maintainer.
 
-Avoid: [pause](../../deckle/specs/dictation/GLOSSARY.md#pause), which is the user's own silence between two utterances.
+Avoid: pause, which is the user's own silence between two utterances.
 
 ### User
 

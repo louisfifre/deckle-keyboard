@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -562,9 +561,9 @@ class MainActivity : ComponentActivity() {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
             // Read back the way an app that pastes reads it: whether the clipboard holds it whole.
-            Log.i(RecordingService.TAG, "text copied: ${text.length} characters, the clipboard gives back ${clipboard.primaryClip?.getItemAt(0)?.text?.length}")
+            EventLog.info("clipboard", "text copied: ${text.length} characters, the clipboard gives back ${clipboard.primaryClip?.getItemAt(0)?.text?.length}")
         } catch (e: RuntimeException) {
-            Log.e(RecordingService.TAG, "text not copied: ${text.length} characters", e)
+            EventLog.error("clipboard", "text not copied: ${text.length} characters", e)
             Toast.makeText(this, R.string.copy_failed, Toast.LENGTH_LONG).show()
         }
     }

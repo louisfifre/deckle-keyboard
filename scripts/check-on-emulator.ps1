@@ -357,15 +357,15 @@ try {
         $shown = (Shell 'dumpsys input_method') -match 'mInputShown=true'
         $bar = $shown -and ((Shell 'dumpsys input_method') -match 'DictationKeyboard')
         # With gestures, Android draws the buttons that fold the keyboard and switch it inside
-        # the keyboard's window: their strip starts under the bar and its keys, 188 dp high, never on them.
+        # the keyboard's window: their strip starts under the bar and its keys, 200 dp high, never on them.
         $above = $true; $strip = 'Android draws no buttons in the keyboard window here'
         if ((Shell 'dumpsys input_method') -match 'mImeDrawsImeNavBar=true mNavigationBarFrame=\S+ \S+ \S+ \d+,(\d+)-') {
-            $top = [int]$Matches[1]; $above = $top -ge [int](188 * $density) - 1
-            $strip = "Android's buttons start $top px down the keyboard window, the bar and its keys are $([int](188 * $density)) px high"
+            $top = [int]$Matches[1]; $above = $top -ge [int](200 * $density) - 1
+            $strip = "Android's buttons start $top px down the keyboard window, the bar and its keys are $([int](200 * $density)) px high"
         }
         # The text just copied, offered in the bar: a word typed in the field, then cut from it,
-        # comes back when the bar's offer is touched, written by the keyboard itself. The offer
-        # stands a few seconds only: its place is worked out before the cut. The field is left empty.
+        # comes back when the bar's offer is touched, written by the keyboard itself. Its place is
+        # worked out before the cut. The field is left empty.
         $cut = $false; $pasted = $false
         $w = Shell 'dumpsys window InputMethod'
         if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
@@ -385,8 +385,8 @@ try {
         $listed = $false; $deleted = $false; $undone = $false; $typed = $false
         if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
             $left = [int]$Matches[1]; $right = [int]$Matches[3]; $barY = [int]$Matches[2] + [int](28 * $density)
-            $row1 = [int]$Matches[2] + [int](78 * $density); $row3 = [int]$Matches[2] + [int](166 * $density)
-            $column = $right - [int](36 * $density)
+            $row1 = [int]$Matches[2] + [int](80 * $density); $row3 = [int]$Matches[2] + [int](176 * $density)
+            $column = $right - [int](38 * $density)
             Shell "input tap $($left + [int](84 * $density)) $barY" | Out-Null
             Start-Sleep 2
             Save-Screen 'keyboard-copied-texts'
@@ -398,12 +398,12 @@ try {
             Shell "input tap $column $row1" | Out-Null
             Start-Sleep 1
             $deleted = Test-Node '^deckl$'
-            Shell "input tap $($right - [int](80 * $density)) $row3" | Out-Null
+            Shell "input tap $($right - [int](86 * $density)) $row3" | Out-Null
             Start-Sleep 1
             $undone = Test-Node '^deckle$'
             # The space key stands between two keys at each side; the slash is the first at its right.
-            $space = [int](($left + $right - [int](44 * $density)) / 2)
-            Shell "input tap $space $row3; input tap $($right - [int](124 * $density)) $row3" | Out-Null
+            $space = [int](($left + $right - [int](48 * $density)) / 2)
+            Shell "input tap $space $row3; input tap $($right - [int](134 * $density)) $row3" | Out-Null
             Start-Sleep 1
             $typed = Test-Node '^deckle /$'
         }

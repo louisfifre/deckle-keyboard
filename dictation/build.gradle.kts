@@ -24,9 +24,13 @@ android {
         versionName = "0.15.1"
         // The ABIs the Rust core is built for; ONNX Runtime's plain build comes with more.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        buildConfigField("boolean", "CHIP", "$chip")
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     ndkVersion = "30.0.16248370"
 

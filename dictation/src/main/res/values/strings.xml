@@ -36,15 +36,11 @@
     <string name="mic_taken">A call or another app has the microphone: what you say now isn\'t heard. Recording resumes once it\'s back.</string>
     <string name="no_voice">No voice heard yet. Still recording.</string>
 
-    <string name="settings_copy">Copy text when a dictation stops</string>
-    <string name="settings_copy_help">The text goes to the clipboard, ready to paste.</string>
-    <string name="settings_clear">Clear text when a dictation starts</string>
-    <string name="settings_clear_help">Each dictation starts on an empty frame.</string>
     <string name="settings_keep">Keep the sound of every dictation</string>
     <string name="settings_cut">Cut the text after a silence of</string>
-    <string name="settings_cut_help">Shorter shows the text sooner.</string>
     <string name="settings_paragraph">Start a paragraph after a pause of</string>
-    <string name="settings_paragraph_help">A longer pause starts a new paragraph.</string>
+    <string name="settings_tab_dictation">Dictation</string>
+    <string name="settings_tab_about">About</string>
     <string name="settings_seconds">%1$s s</string>
     <string name="settings_model">Speech model</string>
     <string name="settings_model_ready">Ready, %1$s GB</string>

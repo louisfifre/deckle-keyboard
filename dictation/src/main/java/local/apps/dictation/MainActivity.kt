@@ -532,7 +532,7 @@ class MainActivity : ComponentActivity() {
     private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit) {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
                 for ((label, setting) in listOf(R.string.settings_copy to Settings.copyOnStop, R.string.settings_clear to Settings.clearOnStart, R.string.settings_keep to Settings.keepSound)) {
                     val on = setting.on(this@MainActivity).also { version }
                     ListItem(
@@ -544,12 +544,6 @@ class MainActivity : ComponentActivity() {
                 }
                 Length(colors, R.string.settings_cut, R.string.settings_cut_help, Settings.cut)
                 Length(colors, R.string.settings_paragraph, null, Settings.paragraph)
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.send_log)) },
-                    supportingContent = { Text(stringResource(R.string.send_log_help)) },
-                    colors = colors,
-                    modifier = Modifier.clickable { sendLog() },
-                )
                 Spacer(Modifier.height(8.dp))
                 Info(
                     R.string.settings_model,
@@ -560,6 +554,12 @@ class MainActivity : ComponentActivity() {
                     Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
                 }
                 Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.send_log)) },
+                    supportingContent = { Text(stringResource(R.string.send_log_help)) },
+                    colors = colors,
+                    modifier = Modifier.clickable { sendLog() },
+                )
             }
         }
     }

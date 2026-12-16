@@ -6,6 +6,80 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/). This file is generated from the commit
 history by `scripts/changelog.ps1`; do not edit it by hand.
 
+## [0.15.1](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.15.0...dictation-v0.15.1) - 2026-12-15
+
+## [0.15.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.14.2...dictation-v0.15.0) - 2026-12-15
+
+### Added
+
+- Cut utterances on a constant silence and a set paragraph pause
+- Offer the cut silence and the paragraph pause as two rows of the settings
+
+### Fixed
+
+- Make the suspension silence longer than the longest paragraph pause
+
+## [0.14.2](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.14.1...dictation-v0.14.2) - 2026-12-14
+
+## [0.14.1](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.14.0...dictation-v0.14.1) - 2026-12-14
+
+### Fixed
+
+- Let the notification that the text is copied leave by itself
+
+## [0.14.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.13.0...dictation-v0.14.0) - 2026-12-14
+
+### Added
+
+- Add an undo key, move the cursor by words after letters, and give Enter the shape of the other keys
+
+### Fixed
+
+- Bring the voice line back to its width as soon as it is at its widest
+- Show no waiting line while the speech model loads
+
+## [0.13.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.12.2...dictation-v0.13.0) - 2026-12-14
+
+### Added
+
+- Put the clipboard and three keys in the keyboard bar, and the last words on their own line
+- Lay the keyboard's keys beside the text, keep the copied texts, and offer a copy for ten seconds
+- Open the keyboard's panel from a clipboard button, with the copied texts in two columns and one column of round keys
+- Give the keyboard one height and two tabs, square keys, and the characters a command line asks for
+
+### Fixed
+
+- Keep the voice line narrow at rest and widen it no further than the text
+- Ask Android for dark buttons under the keyboard in the light theme
+
+## [0.12.2](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.12.1...dictation-v0.12.2) - 2026-12-13
+
+### Fixed
+
+- Keep the keyboard bar above the buttons Android draws in the keyboard's window
+
+## [0.12.1](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.12.0...dictation-v0.12.1) - 2026-12-13
+
+### Fixed
+
+- Keep the end of a dictation an ongoing notification on the dictation's channel
+
+## [0.12.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.11.3...dictation-v0.12.0) - 2026-12-13
+
+### Added
+
+- Widen the voice line while a sentence closes, and show the next words as a waiting line that the text fades into
+
+## [0.11.3](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.11.2...dictation-v0.11.3) - 2026-12-13
+
+### Fixed
+
+- Tell the end of a dictation on a silent channel
+
+## [0.11.2](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.11.1...dictation-v0.11.2) - 2026-12-13
+
+## [0.11.1](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.11.0...dictation-v0.11.1) - 2026-12-13
+
 ## [0.11.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.10.1...dictation-v0.11.0) - 2026-12-13
 
 ### Added

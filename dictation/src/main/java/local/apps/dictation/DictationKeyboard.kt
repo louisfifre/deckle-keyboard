@@ -148,6 +148,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         // the keyboard is folded is in the list too.
         getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipWatcher)
         readClip()
+        EventLog.info("keyboard", "created")
     }
 
     // Compose finds what it needs on the window that holds the bar.
@@ -177,6 +178,8 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
+        val type = editorInfo?.inputType ?: 0
+        EventLog.info("keyboard", "input view started: class ${type and EditorInfo.TYPE_MASK_CLASS}, variation ${type and EditorInfo.TYPE_MASK_VARIATION}, restarting $restarting")
         RecordingService.watch(watcher)
         version++
         cursor = editorInfo?.initialSelEnd ?: -1
@@ -185,6 +188,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        EventLog.info("keyboard", "input view finished, finishing input $finishingInput")
         RecordingService.unwatch(watcher)
         super.onFinishInputView(finishingInput)
     }
@@ -194,6 +198,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         main.removeCallbacks(clipStale)
         getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipWatcher)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        EventLog.info("keyboard", "destroyed")
         super.onDestroy()
     }
 
@@ -542,6 +547,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     }
 
     private fun send(action: String) {
+        EventLog.info("keyboard", "sent ${action.substringAfterLast('.')}")
         startService(Intent(this, RecordingService::class.java).setAction(action))
     }
 
@@ -551,12 +557,15 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
      * it goes the tile's way, through [StartActivity].
      */
     private fun start() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED || !ModelDownload.ready(this)) {
+        val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted || !ModelDownload.ready(this)) {
+            EventLog.info("keyboard", "dictation asked, app opened: microphone permission $granted, model ready ${granted && ModelDownload.ready(this)}")
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         try {
             startForegroundService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_START_FROM_KEYBOARD))
+            EventLog.info("keyboard", "dictation asked of the service")
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException is one.
             EventLog.warn("keyboard", "keyboard may not start the service", e)

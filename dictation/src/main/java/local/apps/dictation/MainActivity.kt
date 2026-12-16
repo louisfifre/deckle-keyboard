@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
         val service = Intent(this, RecordingService::class.java)
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             refused = it[Manifest.permission.RECORD_AUDIO] != true
+            EventLog.info("activity", "permissions answered: ${it.entries.joinToString { (name, granted) -> "${name.substringAfterLast('.')} $granted" }}")
             if (!refused) startForegroundService(service)
         }
         // Reading version makes the screen reload when it changes.
@@ -167,11 +168,12 @@ class MainActivity : ComponentActivity() {
                         recording = recording,
                         canCopy = text.isNotEmpty(),
                         canClear = !clearOnStart && text.isNotEmpty(),
-                        onSettings = { settingsOpen = true },
+                        onSettings = { settingsOpen = true; EventLog.info("activity", "settings opened") },
                         onCopy = { copy(text); Core.giveBack(dir) },
-                        onClear = { Core.clear(dir); version++ },
+                        onClear = { Core.clear(dir); version++; EventLog.info("activity", "frame cleared") },
                         onDictate = {
                             refused = false
+                            EventLog.info("activity", "dictation button: ${if (recording) "stop" else "start"}")
                             if (recording) {
                                 startService(Intent(service).setAction(RecordingService.ACTION_STOP))
                             } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -464,7 +466,7 @@ class MainActivity : ComponentActivity() {
         val progress = downloaded
         Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (progress == null) {
-                Button(onClick = { ModelDownload.start(this@MainActivity); version++ }) {
+                Button(onClick = { EventLog.info("activity", "model download pressed"); ModelDownload.start(this@MainActivity); version++ }) {
                     Text(stringResource(R.string.model_download, gigabytes(total)))
                 }
             } else {
@@ -580,6 +582,7 @@ class MainActivity : ComponentActivity() {
         if (waiting && !RecordingService.transcribing && ModelDownload.ready(this)
             && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         ) {
+            EventLog.info("activity", "untranscribed dictations found, transcription started")
             startForegroundService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_TRANSCRIBE))
         }
         RecordingService.watch(watcher)

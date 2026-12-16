@@ -106,7 +106,6 @@ object EventLog {
         }
     }
 
-    /** Tells how the app's earlier processes ended, each once. */
     private fun exits(context: Context) {
         val store = context.getSharedPreferences("events", Context.MODE_PRIVATE)
         val last = store.getLong("last_exit", 0)

@@ -183,11 +183,11 @@ Each difference holds because the phone is used otherwise than the computer; eve
 
 1. **The screen is locked and the phone is in a pocket.** The listening goes on with the screen locked, and the dictation shows itself in the phone's notifications instead of over the user's windows: on a phone, the notifications are what stays in view over everything, locked screen included.
 2. **The phone can end the product on its own.** It ends applications to save battery or memory, and it can run out of battery or room during hours of speech. Deckle's rule that nothing is lost holds the same way, and the phone meets the case far more often.
-3. **The gesture is one the phone offers.** The single gesture that starts and stops a dictation is one the phone offers from anywhere, locked screen included; which one is under Open.
+3. **The gesture is one the phone offers.** The single gesture that starts and stops a dictation is one the phone offers from anywhere, locked screen included.
 4. **The phone holds little memory.** Cutting the voice into utterances, which Deckle does to transcribe while the user speaks, is also what lets the phone transcribe hours of speech: no utterance may outgrow what the phone can transcribe at once. So the voice is always cut, and no setting turns the cutting off.
 5. **The microphone is shared with the phone's calls and assistant.** Android gives silence to the dictation while another use holds the microphone; the product says so rather than appear to listen.
 6. **Android changes the sound before handing it over, unless asked not to.** The product asks for the raw sound and makes what the transcription needs itself, because the user wants their own sound, not one the phone has reworked.
-7. **The phone may lack the power to transcribe.** The transcription runs on the phone or on a machine of the user's own, never on an outside service; which one is under Open.
+7. **The phone may lack the power to transcribe.** The transcription runs on the phone or on a machine of the user's own, never on an outside service.
 
 The rule of Deckle's spec on the [fold][fold] that holds the steps is left out: where the steps sit on the phone's screen follows Android's conventions, and the choice they express is the same.
 
@@ -197,13 +197,6 @@ The rule of Deckle's spec on the [fold][fold] that holds the steps is left out: 
 2. Turning a recording the user already has into text is another goal, which Deckle serves on the computer; this one starts from the user's voice.
 3. While another use holds the microphone, what the user says is not heard: Android gives the dictation silence, and no answer can bring those words back.
 4. *(11 December)* Android carries a copied text from one application to another in one transfer, of about a million bytes. Measured on the emulator: 521,189 characters, nine hours of speech, copy and come back whole; 1,042,379 characters are refused. Past that ceiling the product says the copy was refused, and the text stays in the application.
-
-## Open
-
-1. **Which gesture starts and stops a dictation from anywhere on the phone, locked screen included?** Options: a tile of the quick settings, which the user reaches by pulling down from the top of any screen, locked or not, and which starts and stops with the same touch; a button of a headset; the assistant gesture. Recommended: the tile, because it is the one gesture that is the same from every screen and needs no extra device; the notification's stop button stays as a second way to stop. Built today *(11 December)*: the tile, a button in the application, the [keyboard bar][keyboard-bar], and the notification's buttons, which suspend, resume and stop. Depends on it: starting without opening the application.
-2. **Where is the speech transcribed and the text rewritten: on the phone only, on a machine of the user's own, or either?** Recommended: on the phone, so that a dictation in the car needs no network; a machine of the user's own only if the measures of the phone show it cannot keep up with speech. Built today *(11 December)*: the speech is transcribed on the phone's processor, utterance by utterance; nothing is rewritten. Depends on it: the transcription and the rewriting.
-3. **On the phone, are speech models allowed in 8-bit form, against Deckle's rule of BF16, FP16 or FP32?** Recommended: Deckle's rule, FP16, unless the measure of the 8-bit form in French shows no loss in the text; that measure is a task of its own. Built today *(11 December)*: the encoder in FP16, the decoder in FP32. Depends on it: the size of the model the phone carries, and whether question 2 can be answered by the phone.
-4. **Which phone does the user carry every day: the Pixel 6a under GrapheneOS, or the OnePlus 12?** Built today: an application for Android 14 and later, which runs on both; *(11 December)* the one installed is on the OnePlus 12. Depends on it: the phone the first trials run on, and the size of model it can carry.
 
 [deckle-spec]: ../../../deckle/specs/dictation/deckle-dictation.md
 [rules]: ../../../deckle/specs/deckle.rules.md

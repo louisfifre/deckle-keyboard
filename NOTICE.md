@@ -22,6 +22,12 @@ Deckle Keyboard is under the GPL-3.0 (see `LICENSE`). It carries or downloads th
 - License : Apache-2.0, Copyright The Android Open Source Project.
 - Used as : the app's screen.
 
+### Material Icons and Material Symbols
+
+- Repository : https://github.com/google/material-design-icons
+- License : Apache-2.0, Copyright Google LLC.
+- Used as : the vector drawables of the app's buttons and keys: `backspace` (Icons), `clear_all` (Icons), `content_copy` (Icons), `keyboard_return` (Icons), `info` (Symbols), `keyboard` (Symbols), `mic` (Symbols), `content_paste` (Icons), `pause` (Symbols), `play_arrow` (Symbols), `tune` (Icons), `space_bar` (Icons), `stop` (Symbols), `undo` (Icons).
+
 ### Rust crates
 
 - License : that of each crate; the crates and their versions are listed in `rust/Cargo.lock`. The main ones are `ort` (MIT or Apache-2.0), the Rust binding of ONNX Runtime, and `jni` (MIT or Apache-2.0), the bridge between Kotlin and the Rust core.

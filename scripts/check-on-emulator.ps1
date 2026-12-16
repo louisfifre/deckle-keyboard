@@ -39,12 +39,14 @@ try {
     Adb logcat -c
 
     function Find-Node([string]$pattern) {
+        $seen = ''
         $deadline = (Get-Date).AddSeconds(90)
         while ((Get-Date) -lt $deadline) {
             Shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' | Out-Null
             $dump = (Adb exec-out cat /sdcard/ui.xml) -join "`n"
             if ($dump -match '<hierarchy') {
                 $nodes = ([xml]$dump).SelectNodes('//node')
+                $seen = (($nodes | ForEach-Object { "$($_.text)/$($_.'content-desc')/$($_.clickable)/$($_.bounds)" }) -join ' | ')
                 $node = $nodes | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
                 if ($node) { return $node }
                 $wait = $nodes | Where-Object { $_.text -eq 'Wait' } | Select-Object -First 1
@@ -55,7 +57,7 @@ try {
             }
             Start-Sleep 1
         }
-        throw "nothing on screen matches '$pattern'"
+        throw "nothing on screen matches '$pattern'; seen: $seen"
     }
     function Find-Text([string]$pattern) {
         $null = (Find-Node $pattern).bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
@@ -251,33 +253,90 @@ try {
         Start-Sleep 3
         $stopped = Get-Screen
         Save-Screen 'dark-idle'
-        Tap '^Settings$'
-        Start-Sleep 2
-        $settings = @((Find-Node '^Copy text when a dictation stops$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ })
-        $size = ((Shell 'wm size') -replace '(?s).*: (\d+)x(\d+)\s*$', '$1 $2') -split ' '
-        Shell "input swipe $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.75)) $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.25)) 300" | Out-Null
-        Start-Sleep 1
-        Shell "input swipe $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.75)) $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.25)) 300" | Out-Null
-        Start-Sleep 1
-        $settings += @((Find-Node '^Version$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ -and $_ -notin $settings })
-        Save-Screen 'dark-settings'
-        Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
+        $pick = { param([string]$pattern)
+            $node = Find-Node $pattern
+            $self = $node
+            while ($self -and $self.NodeType -eq 'Element' -and $self.Name -eq 'node' -and $self.clickable -ne 'true') { $self = $self.ParentNode }
+            [pscustomobject]@{ Node = $node; Clickable = [bool]($self -and $self.Name -eq 'node' -and $self.clickable -eq 'true'); Holder = $self }
+        }
+        $boxOf = { param($node) $null = $node.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'; [pscustomobject]@{ Left = [int]$Matches[1]; Top = [int]$Matches[2]; Right = [int]$Matches[3]; Bottom = [int]$Matches[4] } }
+        $density = [int]((Shell 'wm density') -replace '(?s).*density: (\d+)\s*$', '$1') / 160
+        $screenWidth = [int](((Shell 'wm size') -replace '(?s).*: (\d+)x(\d+)\s*$', '$1') )
+        Open-App
+        $boxes = @{}
+        foreach ($label in 'Settings', 'Start', 'Copy') {
+            $holder = (& $pick "^$label$").Holder
+            $boxes[$label] = & $boxOf $holder
+        }
+        $start = $boxes['Start']
+        $offCentre = [math]::Abs(($start.Left + $start.Right) / 2 - $screenWidth / 2)
+        $heights = @{}; foreach ($label in $boxes.Keys) { $heights[$label] = ($boxes[$label].Bottom - $boxes[$label].Top) / $density }
+        $geometryOk = $offCentre -le 2 -and $heights['Settings'] -ge 40 -and $heights['Copy'] -ge 40 -and $heights['Start'] -ge 56
+        Tap '^Settings$'
+        $null = Find-Node '^Cut the text after a silence of$'
+        Start-Sleep 1
+        $settings = @((Find-Node '^Cut the text after a silence of$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ })
+        Save-Screen 'light-settings-dictation'
+        Tap '^About$'
+        $log = & $pick '^Send log$'
+        $about = @($log.Node.OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ })
+        Save-Screen 'light-settings-about'
+        $swipe = "input swipe $([int]($screenWidth / 2)) 1500 $([int]($screenWidth / 2)) 600 300"
+        Shell $swipe | Out-Null
+        Start-Sleep 1
+        $version = & $pick '^Version$'
+        $about += @($version.Node.OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ -and $_ -notin $about })
+        $versionClickable = $version.Clickable
+        $settingsAll = $settings + $about
+        Tap '^Dictation$'
+        Start-Sleep 1
+        Tap '^Profiles$'
+        $null = Find-Node '^Default$'
+        Save-Screen 'light-profiles'
+        Tap '^New profile$'
+        Tap '^Name$'
+        Shell 'input text Walk' | Out-Null
+        Start-Sleep 1
+        Save-Screen 'light-profile-new'
+        Tap '^Create$'
+        $walk = $null
+        $deadline = (Get-Date).AddSeconds(10)
+        $selected = $false
+        while (-not $selected -and (Get-Date) -lt $deadline) {
+            $walk = Find-Node '^Walk$'
+            $row = $walk
+            while ($row -and $row.Name -eq 'node' -and $row.checked -ne 'true' -and $row.selected -ne 'true') { $row = $row.ParentNode }
+            $selected = [bool]($row -and $row.Name -eq 'node')
+            if (-not $selected) { Start-Sleep 1 }
+        }
+        Save-Screen 'light-profiles-two'
+        Tap '^Delete profile$'
+        Start-Sleep 1
+        $walkGone = -not (Test-Node '^Walk$')
+        for ($i = 0; $i -lt 4 -and -not (Test-Node '^Start$'); $i++) { Shell 'input keyevent KEYCODE_BACK' | Out-Null; Start-Sleep 1 }
+        $mainBack = Test-Node '^Start$'
         $controls = { param($screen) @($screen.Controls | Where-Object { $_ -ne 'Message' }) }
-        $toolbar = 'Clear (disabled)', 'Copy (disabled)', 'Settings', 'Start'
-        $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Copy', 'Start', 'Clear'))
-        $recordingOk = -not (Compare-Object (& $controls $recording) ('Clear (disabled)', 'Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
+        $toolbar = 'Copy (disabled)', 'Settings', 'Start'
+        $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Start', 'Copy'))
+        $recordingOk = -not (Compare-Object (& $controls $recording) ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
         $stoppedOk = -not (Compare-Object (& $controls $stopped) $toolbar)
-        $settingsOk = 'Clear text when a dictation starts' -in $settings -and 'Speech model' -in $settings -and 'Version' -in $settings -and
-            -not ($settings -match 'Remove|engine')
+        $settingsOk = -not (@('Cut the text after a silence of', 'Start a paragraph after a pause of', 'Keep the sound of every dictation', 'Profiles') | Where-Object { $_ -notin $settings }) -and
+            -not (@('Send log', 'Information', 'Speech model', 'Version') | Where-Object { $_ -notin $about }) -and -not ($settingsAll -match 'Clear|Copy text')
+        $aboutOk = $log.Clickable -and -not $versionClickable
+        $profilesOk = $selected -and $walkGone -and $mainBack
         $running = Test-StillRunning
-        ($idleOk -and $recordingOk -and $stoppedOk -and $settingsOk -and -not $running),
+        ($idleOk -and $recordingOk -and $stoppedOk -and $geometryOk -and $settingsOk -and $aboutOk -and $profilesOk -and -not $running),
             "as expected: idle $idleOk, recording $recordingOk, stopped $stoppedOk, settings $settingsOk; service still running 30 s after: $running",
             "idle, empty frame: controls $($idle.Controls -join ', '); texts: $($idle.Texts -join ' | ')",
             "recording: controls $($recording.Controls -join ', '); voice level shown: $('Voice level' -in $recording.Labels)",
             "stopped: controls $($stopped.Controls -join ', ')",
-            "settings sheet: $($settings -join ' | ')"
+            "geometry: Start centre $([math]::Round($offCentre, 1)) px from the screen centre, heights in dp: Settings $([math]::Round($heights['Settings'], 1)), Start $([math]::Round($heights['Start'], 1)), Copy $([math]::Round($heights['Copy'], 1)): $geometryOk",
+            "settings sheet, Dictation tab: $($settings -join ' | ')",
+            "settings sheet, About tab: $($about -join ' | ')",
+            "Send log is clickable and the information rows are not: $aboutOk (Send log clickable: $($log.Clickable); an information row clickable: $versionClickable)",
+            "profiles: new profile Walk selected: $selected; Walk gone after delete: $walkGone; main screen back: $mainBack"
     }
 
     Invoke-Check 'keyboard' {
@@ -399,6 +458,22 @@ try {
             "$($dictation.Name): $($dictation.HeaderSeconds) s written for $([math]::Round($elapsed, 1)) s between the two touches"
     }
 
+    Invoke-Check 'names' {
+        $aapt2 = Get-ChildItem "$sdk\build-tools" -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1 | ForEach-Object { "$($_.FullName)\aapt2.exe" }
+        $badging = (& $aapt2 dump badging "$root\dictation\build\outputs\apk\debug\dictation-debug.apk") -join "`n"
+        $label = if ($badging -match "(?m)^application-label:'([^']*)'") { $Matches[1] } else { '' }
+        Shell 'am start -W -a android.settings.INPUT_METHOD_SETTINGS' | Out-Null
+        Start-Sleep 2
+        $row = Find-Node '^Deckle Keyboard$'
+        $texts = @($row.OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ })
+        Save-Screen 'keyboard-settings'
+        Shell 'am force-stop com.android.settings; input keyevent KEYCODE_HOME' | Out-Null
+        $noDictation = -not ($texts -match 'Dictation')
+        ($label -eq 'Deckle Dictation' -and $noDictation),
+            "application-label in the debug APK: '$label'",
+            "keyboard settings list 'Deckle Keyboard' and no text there contains 'Dictation': $noDictation ($($texts -join ' | '))"
+    }
+
     Invoke-Check 'locked-and-doze' {
         Open-App
         Tap '^Start$'; $start = Get-Date
@@ -510,16 +585,16 @@ try {
         $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
         Shell 'cmd statusbar expand-settings' | Out-Null
         Start-Sleep 2
-        Tap '^Deckle Keyboard$'
+        Tap '^Deckle Dictation$'
         $started = $false
         for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
         Start-Sleep 4
         $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
         Shell 'cmd statusbar expand-settings' | Out-Null
         Start-Sleep 2
-        Tap '^Deckle Keyboard$'
+        Tap '^Deckle Dictation$'
         Start-Sleep 2
-        $folded = -not (Test-Node '^Deckle Keyboard$')
+        $folded = -not (Test-Node '^Deckle Dictation$')
         Start-Sleep 2
         $stopped = -not (Test-StillRunning)
         $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'

@@ -606,8 +606,10 @@ class MainActivity : ComponentActivity() {
                 )
             },
             floatingActionButton = {
+                val newProfile = stringResource(R.string.profile_new)
                 ExtendedFloatingActionButton(
                     onClick = { creating = true },
+                    modifier = Modifier.semantics { contentDescription = newProfile },
                     icon = { Icon(painterResource(R.drawable.add), null) },
                     text = { Text(stringResource(R.string.profile_new)) },
                 )

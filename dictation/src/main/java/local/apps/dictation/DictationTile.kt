@@ -31,6 +31,7 @@ class DictationTile : TileService() {
         val suspended = RecordingService.state == RecordingService.State.SUSPENDED
         tile.subtitle = getString(if (suspended) R.string.tile_suspended else if (recording) R.string.tile_recording else R.string.tile_idle)
         tile.updateTile()
+        EventLog.info("tile", "listening, shown ${if (suspended) "suspended" else if (recording) "recording" else "idle"}")
     }
 
     /**
@@ -42,6 +43,7 @@ class DictationTile : TileService() {
         val stop = RecordingService.current != null
         val intent = Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (stop) intent.action = RecordingService.ACTION_STOP
+        EventLog.info("tile", "clicked: ${if (stop) "stop" else "start"} through StartActivity")
         // One request code per action, so that the two never stand for each other.
         startActivityAndCollapse(PendingIntent.getActivity(this, if (stop) 1 else 0, intent, PendingIntent.FLAG_IMMUTABLE))
         if (stop) qsTile?.apply {

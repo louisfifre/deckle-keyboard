@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use dictation_core::parakeet::{self, Engine, Model};
 use dictation_core::transcription::Transcriber;
-use dictation_core::{Moment, Recording, dictations};
+use dictation_core::{Moment, Recording, dictations, events};
 use jni::errors::{Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JObject, JString};
 use jni::strings::JNIString;
@@ -325,4 +325,38 @@ pub fn clear<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) 
         Result::Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+// ── The event log and the updates ────────────────────────────────────────────────────────────
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn appendEvent<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>, line: JString<'l>) {
+    env.with_env(|env| {
+        let (dir, line) = (path_of(env, &dir)?, line.try_to_string(env)?);
+        let appended = events::append(&dir, &line);
+        or_throw(env, appended)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `header`, a line break, then the whole log of `dir`, sealed to `events::RECIPIENT`.
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn sealedEvents<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>, header: JString<'l>) -> JByteArray<'l> {
+    env.with_env(|env| {
+        let (dir, header) = (path_of(env, &dir)?, header.try_to_string(env)?);
+        let sealed = events::read(&dir).and_then(|log| {
+            let mut plain = format!("{header}\n").into_bytes();
+            plain.extend(log);
+            events::seal(&plain, events::RECIPIENT)
+        });
+        let sealed = or_throw(env, sealed)?;
+        env.byte_array_from_slice(&sealed)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
+pub fn newer<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, latest: JString<'l>, current: JString<'l>) -> jboolean {
+    env.with_env(|env| Result::Ok(events::newer(&latest.try_to_string(env)?, &current.try_to_string(env)?)))
+        .resolve::<ThrowRuntimeExAndDefault>()
 }

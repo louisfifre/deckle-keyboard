@@ -9,7 +9,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsetsController
@@ -149,6 +148,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         // the keyboard is folded is in the list too.
         getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipWatcher)
         readClip()
+        EventLog.info("keyboard", "created")
     }
 
     // Compose finds what it needs on the window that holds the bar.
@@ -178,6 +178,8 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
+        val type = editorInfo?.inputType ?: 0
+        EventLog.info("keyboard", "input view started: class ${type and EditorInfo.TYPE_MASK_CLASS}, variation ${type and EditorInfo.TYPE_MASK_VARIATION}, restarting $restarting")
         RecordingService.watch(watcher)
         version++
         cursor = editorInfo?.initialSelEnd ?: -1
@@ -186,6 +188,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        EventLog.info("keyboard", "input view finished, finishing input $finishingInput")
         RecordingService.unwatch(watcher)
         super.onFinishInputView(finishingInput)
     }
@@ -195,6 +198,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         main.removeCallbacks(clipStale)
         getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipWatcher)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        EventLog.info("keyboard", "destroyed")
         super.onDestroy()
     }
 
@@ -435,7 +439,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         val text = try {
             clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
         } catch (e: RuntimeException) {
-            Log.w(RecordingService.TAG, "clipboard not read", e)
+            EventLog.warn("clipboard", "clipboard not read", e)
             null
         }
         val hidden = clipboard.primaryClipDescription?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
@@ -543,6 +547,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
     }
 
     private fun send(action: String) {
+        EventLog.info("keyboard", "sent ${action.substringAfterLast('.')}")
         startService(Intent(this, RecordingService::class.java).setAction(action))
     }
 
@@ -552,15 +557,18 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
      * it goes the tile's way, through [StartActivity].
      */
     private fun start() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED || !ModelDownload.ready(this)) {
+        val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted || !ModelDownload.ready(this)) {
+            EventLog.info("keyboard", "dictation asked, app opened: microphone permission $granted, model ready ${granted && ModelDownload.ready(this)}")
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         try {
             startForegroundService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_START_FROM_KEYBOARD))
+            EventLog.info("keyboard", "dictation asked of the service")
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException is one.
-            Log.w(RecordingService.TAG, "keyboard may not start the service", e)
+            EventLog.warn("keyboard", "keyboard may not start the service", e)
             startThroughActivity(this)
         }
     }
@@ -582,7 +590,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
 
         /** The tile's way: a window without content, which Android lets open the microphone. */
         fun startThroughActivity(service: android.content.Context) {
-            Log.i(RecordingService.TAG, "dictation started through StartActivity")
+            EventLog.info("keyboard", "dictation started through StartActivity")
             service.startActivity(Intent(service, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }

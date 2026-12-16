@@ -5,8 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.PackageInstaller
 import android.os.Bundle
-import android.util.Log
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.clickable
+import androidx.core.content.FileProvider
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -114,9 +120,21 @@ class MainActivity : ComponentActivity() {
     // Bumped on each resume and each recording start or stop: the screen reloads when it changes.
     private var version by mutableIntStateOf(0)
 
+    /** A failure of an action of the screen, told like the other notices until its dialog closes. */
+    private var told by mutableStateOf<String?>(null)
+
+    /** The release the app can update to, null when none is offered; and the percent downloaded while it downloads. */
+    private var release by mutableStateOf<Update.Release?>(null)
+    private var updating by mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Thread {
+            val latest = Update.latest()
+            if (Update.offered(latest)) runOnUiThread { release = latest }
+        }.start()
+        if (savedInstanceState == null) installStatus(intent)
         setContent {
             val context = LocalContext.current
             MaterialExpressiveTheme(
@@ -132,6 +150,7 @@ class MainActivity : ComponentActivity() {
         val service = Intent(this, RecordingService::class.java)
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             refused = it[Manifest.permission.RECORD_AUDIO] != true
+            EventLog.info("activity", "permissions answered: ${it.entries.joinToString { (name, granted) -> "${name.substringAfterLast('.')} $granted" }}")
             if (!refused) startForegroundService(service)
         }
         // Reading version makes the screen reload when it changes.
@@ -142,7 +161,7 @@ class MainActivity : ComponentActivity() {
         val text = Core.text(dir).also { version }
         // What the app has to tell, the most pressing first; null most of the time.
         val notice = if (refused) getString(R.string.mic_refused) else if (micTaken) getString(R.string.mic_taken)
-            else if (noVoice) getString(R.string.no_voice) else RecordingService.notice.also { version }
+            else if (noVoice) getString(R.string.no_voice) else told ?: RecordingService.notice.also { version }
         var noticeOpen by remember { mutableStateOf(false) }
         var settingsOpen by remember { mutableStateOf(false) }
         val clearOnStart = Settings.clearOnStart.on(this).also { version }
@@ -168,11 +187,12 @@ class MainActivity : ComponentActivity() {
                         recording = recording,
                         canCopy = text.isNotEmpty(),
                         canClear = !clearOnStart && text.isNotEmpty(),
-                        onSettings = { settingsOpen = true },
+                        onSettings = { settingsOpen = true; EventLog.info("activity", "settings opened") },
                         onCopy = { copy(text); Core.giveBack(dir) },
-                        onClear = { Core.clear(dir); version++ },
+                        onClear = { Core.clear(dir); version++; EventLog.info("activity", "frame cleared") },
                         onDictate = {
                             refused = false
+                            EventLog.info("activity", "dictation button: ${if (recording) "stop" else "start"}")
                             if (recording) {
                                 startService(Intent(service).setAction(RecordingService.ACTION_STOP))
                             } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -202,12 +222,26 @@ class MainActivity : ComponentActivity() {
                                 Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
                             }
                         }
+                        val offered = release
+                        val percent = updating
+                        if (percent != null) {
+                            Text(
+                                stringResource(R.string.update_downloading, percent),
+                                Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, top = 16.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (offered != null) {
+                            FilledTonalButton(onClick = { update(offered) }, Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, top = 16.dp)) {
+                                Text(stringResource(R.string.update_to, offered.version))
+                            }
+                        }
                         // The newest words stay in view: each time the text grows, the frame follows its end.
                         val scroll = rememberScrollState()
                         LaunchedEffect(text, busy) { scroll.animateScrollTo(scroll.maxValue) }
                         Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null) 16.dp else 0.dp, bottom = 16.dp),
+                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null || release != null || updating != null) 16.dp else 0.dp, bottom = 16.dp),
                         ) {
                             Words(text, frameColor)
                             // The waiting line keeps its room for the whole dictation, so that the text never moves as it comes and goes.
@@ -465,7 +499,7 @@ class MainActivity : ComponentActivity() {
         val progress = downloaded
         Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (progress == null) {
-                Button(onClick = { ModelDownload.start(this@MainActivity); version++ }) {
+                Button(onClick = { EventLog.info("activity", "model download pressed"); ModelDownload.start(this@MainActivity); version++ }) {
                     Text(stringResource(R.string.model_download, gigabytes(total)))
                 }
             } else {
@@ -498,7 +532,7 @@ class MainActivity : ComponentActivity() {
     private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit) {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
                 for ((label, setting) in listOf(R.string.settings_copy to Settings.copyOnStop, R.string.settings_clear to Settings.clearOnStart, R.string.settings_keep to Settings.keepSound)) {
                     val on = setting.on(this@MainActivity).also { version }
                     ListItem(
@@ -520,6 +554,12 @@ class MainActivity : ComponentActivity() {
                     Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
                 }
                 Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.send_log)) },
+                    supportingContent = { Text(stringResource(R.string.send_log_help)) },
+                    colors = colors,
+                    modifier = Modifier.clickable { sendLog() },
+                )
             }
         }
     }
@@ -554,6 +594,79 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Seals the event log off the main thread, then hands it to Android's share sheet. */
+    private fun sendLog() {
+        Thread {
+            try {
+                val folder = File(cacheDir, "shared")
+                folder.listFiles()?.forEach { it.delete() }
+                folder.mkdirs()
+                val bytes = Core.sealedEvents(File(filesDir, "events").path, EventLog.header(this))
+                val file = File(folder, "deckle-keyboard-log-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.age")
+                file.writeBytes(bytes)
+                runOnUiThread {
+                    try {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+                        val send = Intent(Intent.ACTION_SEND)
+                            .setType("application/octet-stream")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        send.clipData = ClipData.newRawUri(file.name, uri)
+                        startActivity(Intent.createChooser(send, getString(R.string.send_log)))
+                        EventLog.info("share", "sealed log handed to the share sheet: ${bytes.size} bytes")
+                    } catch (e: Exception) {
+                        sendFailed(e)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { sendFailed(e) }
+            }
+        }.start()
+    }
+
+    /** Downloads [offered] off the main thread, showing the percent, then hands it to the installer. */
+    private fun update(offered: Update.Release) {
+        updating = 0
+        EventLog.info("update", "update to ${offered.version} pressed")
+        Thread {
+            try {
+                val apk = Update.download(this, offered) { runOnUiThread { updating = it } }
+                Update.install(this, apk)
+                runOnUiThread { updating = null }
+            } catch (e: Exception) {
+                EventLog.error("update", "update to ${offered.version} failed", e)
+                runOnUiThread {
+                    updating = null
+                    told = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        installStatus(intent)
+    }
+
+    private fun installStatus(intent: Intent) {
+        if (intent.action != Update.INSTALL_STATUS) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val name = EventLog.constant(PackageInstaller::class.java, "STATUS_", status)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            EventLog.info("update", "installer asks the user to confirm")
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { startActivity(it) }
+            return
+        }
+        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        EventLog.info("update", "installer status $name: $message")
+        if (status != PackageInstaller.STATUS_SUCCESS) told = getString(R.string.update_failed, message ?: name)
+    }
+
+    private fun sendFailed(e: Exception) {
+        EventLog.error("share", "sealed log not sent", e)
+        told = getString(R.string.send_log_failed, e.message ?: e.javaClass.simpleName)
+    }
+
     private fun gigabytes(bytes: Long) = "%.1f".format(bytes / 1e9)
 
     /** Android carries a copied text in one transfer, which fails past about a million characters: then it says so. */
@@ -562,9 +675,9 @@ class MainActivity : ComponentActivity() {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
             // Read back the way an app that pastes reads it: whether the clipboard holds it whole.
-            Log.i(RecordingService.TAG, "text copied: ${text.length} characters, the clipboard gives back ${clipboard.primaryClip?.getItemAt(0)?.text?.length}")
+            EventLog.info("clipboard", "text copied: ${text.length} characters, the clipboard gives back ${clipboard.primaryClip?.getItemAt(0)?.text?.length}")
         } catch (e: RuntimeException) {
-            Log.e(RecordingService.TAG, "text not copied: ${text.length} characters", e)
+            EventLog.error("clipboard", "text not copied: ${text.length} characters", e)
             Toast.makeText(this, R.string.copy_failed, Toast.LENGTH_LONG).show()
         }
     }
@@ -581,6 +694,7 @@ class MainActivity : ComponentActivity() {
         if (waiting && !RecordingService.transcribing && ModelDownload.ready(this)
             && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         ) {
+            EventLog.info("activity", "untranscribed dictations found, transcription started")
             startForegroundService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_TRANSCRIBE))
         }
         RecordingService.watch(watcher)

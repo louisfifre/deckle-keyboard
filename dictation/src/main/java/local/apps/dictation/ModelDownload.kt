@@ -3,6 +3,7 @@ package local.apps.dictation
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import java.io.File
 
 /**
@@ -23,22 +24,30 @@ object ModelDownload {
     /** The size of the whole model, in bytes. */
     fun total(): Long = parts().sumOf { it.size }
 
+    private val told = HashMap<Long, String>()
+    private val asked = HashMap<Long, Long>()
+    private var startedAt = 0L
+
     /** Asks for every file that is missing or not at its size. */
     fun start(context: Context) {
         val manager = context.getSystemService(DownloadManager::class.java)
         val dir = RecordingService.model(context)
+        val missing = parts().filter { File(dir, it.path).length() != it.size }
+        EventLog.info("download", "asked: ${missing.size} files, ${missing.sumOf { it.size } / 1_000_000} MB of ${total() / 1_000_000} MB")
+        synchronized(this) { startedAt = SystemClock.elapsedRealtime() }
         // The small files first: queued behind the 1.2 GB encoder, they waited on the emulator.
         for (part in parts().sortedBy { it.size }) {
             val file = File(dir, part.path)
             if (file.length() == part.size) continue
             file.delete()
             file.parentFile?.mkdirs()
-            manager.enqueue(
+            val id = manager.enqueue(
                 DownloadManager.Request(Uri.parse(part.url))
                     .setDestinationInExternalFilesDir(context, null, "model/${part.path}")
                     .setTitle(context.getString(R.string.model_download_title))
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             )
+            synchronized(this) { asked[id] = SystemClock.elapsedRealtime() }
         }
     }
 
@@ -60,6 +69,7 @@ object ModelDownload {
             val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
             val bytes = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             while (cursor.moveToNext()) {
+                tell(cursor.getLong(id), cursor.getString(uri), cursor.getInt(status), cursor.getInt(reason))
                 when (cursor.getInt(status)) {
                     DownloadManager.STATUS_FAILED -> manager.remove(cursor.getLong(id))
                     DownloadManager.STATUS_SUCCESSFUL -> {}
@@ -79,12 +89,33 @@ object ModelDownload {
                 }
             }
         }
-        if (received.isEmpty()) return null
+        if (received.isEmpty()) {
+            synchronized(this) {
+                if (startedAt != 0L) EventLog.info("download", "ended after ${(SystemClock.elapsedRealtime() - startedAt) / 1000} s, model complete ${Core.modelComplete(RecordingService.model(context).path)}")
+                startedAt = 0L
+            }
+            return null
+        }
         val dir = RecordingService.model(context)
         val bytes = parts().sumOf { part ->
             received[part.url] ?: if (File(dir, part.path).length() == part.size) part.size else 0L
         }
         return Progress(bytes, if (running) null else waiting)
+    }
+
+    private fun tell(id: Long, url: String, status: Int, reason: Int) = synchronized(this) {
+        val name = EventLog.constant(DownloadManager::class.java, "STATUS_", status) + when (status) {
+            DownloadManager.STATUS_PAUSED -> ", " + EventLog.constant(DownloadManager::class.java, "PAUSED_", reason)
+            DownloadManager.STATUS_FAILED -> ", " + EventLog.constant(DownloadManager::class.java, "ERROR_", reason)
+            else -> ""
+        }
+        val before = told.put(id, name)
+        if (before == name || (before == null && status == DownloadManager.STATUS_SUCCESSFUL && id !in asked)) return@synchronized
+        val file = parts().firstOrNull { it.url == url }?.path ?: "unknown file"
+        val took = asked[id]?.takeIf { status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED }
+            ?.let { " after ${(SystemClock.elapsedRealtime() - it) / 1000} s" } ?: ""
+        if (status == DownloadManager.STATUS_FAILED) EventLog.error("download", "$file: $name$took")
+        else EventLog.info("download", "$file: $name$took")
     }
 
     class Progress(val bytes: Long, val waiting: Int?)

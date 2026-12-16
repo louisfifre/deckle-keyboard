@@ -23,7 +23,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
-import android.util.Log
 import android.widget.Toast
 import java.io.File
 import java.io.IOException
@@ -178,16 +177,24 @@ class RecordingService : Service() {
     /** Whether the end of this run of the service was told. */
     private var endTold = false
 
+    private var startedAt = 0L
+
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        EventLog.info("service", "created")
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        EventLog.info("service", "start command: ${intent?.action ?: "start"}")
         when (intent?.action) {
             ACTION_STOP -> stopRecording()
             ACTION_SUSPEND -> suspendListening(true)
             ACTION_RESUME -> suspendListening(false)
             ACTION_TRANSCRIBE -> {
                 endTold = false
-                startForeground(1, notification(recording = false), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                foreground(recording = false)
                 keepAwake()
                 startTranscribing()
                 setState()
@@ -204,16 +211,16 @@ class RecordingService : Service() {
         if (running) return
         endTold = false
         try {
-            startForeground(1, notification(recording = true), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            foreground(recording = true)
         } catch (e: RuntimeException) {
             // Android lets the microphone start only from what the user sees; a keyboard it does
             // not count as such goes the tile's way, which it does.
-            Log.w(TAG, "microphone service refused", e)
             if (fromKeyboard) DictationKeyboard.startThroughActivity(this)
             if (transcriber == null) stopSelf()
             return
         }
         keepAwake()
+        startedAt = SystemClock.elapsedRealtime()
         lastWords = ""
         val dir = dictations(this)
         // The frame empties at the tap, before the first words: only whole texts leave.
@@ -224,7 +231,7 @@ class RecordingService : Service() {
         val handle = try {
             Core.start(dir.path, now.year, now.monthValue, now.dayOfMonth, now.hour, now.minute, now.second, sound.rate)
         } catch (e: IOException) {
-            Log.e(TAG, "file not created", e)
+            EventLog.error("service", "file not created", e)
             sound.release()
             fail()
             return
@@ -235,7 +242,7 @@ class RecordingService : Service() {
         running = true
         suspended = false
         recorder = Thread({ record(sound, handle) }, "recording").apply { start() }
-        Log.i(TAG, "recording started: ${file.name} at ${sound.rate} Hz")
+        EventLog.info("service", "dictation started from ${if (fromKeyboard) "keyboard" else "app or tile"}: ${file.name} at ${sound.rate} Hz")
         startTranscribing()
         setState()
     }
@@ -250,7 +257,7 @@ class RecordingService : Service() {
             suspended = suspend
             suspension.notifyAll()
         }
-        Log.i(TAG, if (suspend) "listening suspended" else "listening resumed")
+        EventLog.info("service", if (suspend) "listening suspended" else "listening resumed")
         setState()
     }
 
@@ -262,9 +269,28 @@ class RecordingService : Service() {
             transcriber != null -> State.FINISHING
             else -> State.IDLE
         }
-        if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true))
+        if (running) post(recording = true)
         changed()
     }
+
+    private fun foreground(recording: Boolean) {
+        try {
+            startForeground(1, notification(recording), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: RuntimeException) {
+            EventLog.warn("service", "foreground refused, ${kind(recording)}", e)
+            throw e
+        }
+        EventLog.info("service", "foreground started, ${kind(recording)}, notifications enabled ${notificationsEnabled()}")
+    }
+
+    private fun post(recording: Boolean) {
+        getSystemService(NotificationManager::class.java).notify(1, notification(recording))
+        EventLog.info("notification", "${kind(recording)} posted, notifications enabled ${notificationsEnabled()}")
+    }
+
+    private fun kind(recording: Boolean) = if (!recording) "transcribing" else if (suspended) "suspended" else "recording"
+
+    private fun notificationsEnabled() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
     /** Stops the microphone; the service stays until the text of what was said is made. */
     private fun stopRecording() {
@@ -279,8 +305,8 @@ class RecordingService : Service() {
         recorder?.join()
         recorder = null
         suspended = false
-        Log.i(TAG, "recording stopped")
-        getSystemService(NotificationManager::class.java).notify(1, notification(recording = false))
+        EventLog.info("service", "dictation stopped after ${(SystemClock.elapsedRealtime() - startedAt) / 1000} s")
+        post(recording = false)
         setState()
         if (transcriber == null) end()
     }
@@ -291,11 +317,15 @@ class RecordingService : Service() {
             suspension.notifyAll()
         }
         recorder?.join()
-        wakeLock?.release()
+        wakeLock?.let {
+            it.release()
+            EventLog.info("service", "wake lock released")
+        }
         current = null
         lastWords = ""
         state = State.IDLE
         changed()
+        EventLog.info("service", "destroyed")
         super.onDestroy()
     }
 
@@ -313,6 +343,7 @@ class RecordingService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:recording")
             .apply { acquire() }
+        EventLog.info("service", "wake lock acquired")
     }
 
     // ── The sound ───────────────────────────────────────────────────────────────────────────
@@ -339,12 +370,12 @@ class RecordingService : Service() {
     private fun microphone(): Sound? {
         val test = File(filesDir, "test-microphone.wav")
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && test.exists()) {
-            Log.i(TAG, "microphone source: ${test.name}")
+            EventLog.info("mic", "microphone source: ${test.name}")
             return TestSound(test)
         }
         val raw = getSystemService(AudioManager::class.java)
             .getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) != null
-        Log.i(TAG, "microphone source: ${if (raw) "UNPROCESSED" else "VOICE_RECOGNITION"}")
+        EventLog.info("mic", "microphone source: ${if (raw) "UNPROCESSED" else "VOICE_RECOGNITION"}")
         val record = try {
             AudioRecord.Builder()
                 .setAudioSource(if (raw) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION)
@@ -358,16 +389,20 @@ class RecordingService : Service() {
                 .build()
         } catch (e: Exception) {
             // SecurityException without the permission, UnsupportedOperationException without a microphone.
-            Log.e(TAG, "microphone not opened", e)
+            EventLog.error("mic", "microphone not opened", e)
             return null
         }
+        EventLog.info(
+            "mic",
+            "AudioRecord ${EventLog.constant(AudioRecord::class.java, "STATE_", record.state)}, rate asked none, given ${record.sampleRate} Hz, buffer ${record.bufferSizeInFrames} frames",
+        )
         val audio = getSystemService(AudioManager::class.java)
         val taken = object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
                 val silenced = configs.any { it.clientAudioSessionId == record.audioSessionId && it.isClientSilenced }
                 if (silenced != micTaken) {
                     micTaken = silenced
-                    Log.i(TAG, "microphone taken: $silenced")
+                    EventLog.info("mic", "microphone taken: $silenced")
                     refresh()
                 }
             }
@@ -377,12 +412,14 @@ class RecordingService : Service() {
             override fun start() {
                 audio.registerAudioRecordingCallback(taken, main)
                 record.startRecording()
+                EventLog.info("mic", "microphone opened: ${EventLog.constant(AudioRecord::class.java, "RECORDSTATE_", record.recordingState)}")
             }
             override fun read(buffer: ByteArray) = record.read(buffer, 0, buffer.size)
             override fun release() {
                 audio.unregisterAudioRecordingCallback(taken)
                 if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) record.stop()
                 record.release()
+                EventLog.info("mic", "microphone released")
             }
         }
     }
@@ -440,13 +477,13 @@ class RecordingService : Service() {
                 }
                 if (sound.rate != rate) {
                     // The file holds one rate: a microphone that comes back at another cannot write into it.
-                    Log.e(TAG, "microphone came back at ${sound.rate} Hz instead of $rate Hz")
+                    EventLog.error("mic", "microphone came back at ${sound.rate} Hz instead of $rate Hz")
                     failed = true
                     break
                 }
             }
         } catch (e: IOException) {
-            Log.e(TAG, "sound not written", e)
+            EventLog.error("service", "sound not written", e)
             failed = true
         } finally {
             sound?.release()
@@ -454,7 +491,7 @@ class RecordingService : Service() {
         try {
             Core.finish(handle)
         } catch (e: IOException) {
-            Log.e(TAG, "file not closed", e)
+            EventLog.error("service", "file not closed", e)
             failed = true
         }
         micTaken = false
@@ -478,7 +515,7 @@ class RecordingService : Service() {
         while (running && !suspended) {
             val n = sound.read(buffer)
             if (n < 0) {
-                Log.e(TAG, "microphone read failed: $n")
+                EventLog.error("mic", "microphone read failed: $n")
                 return false
             }
             Core.append(handle, buffer, n)
@@ -496,6 +533,7 @@ class RecordingService : Service() {
     }
 
     private fun fail() {
+        EventLog.error("service", "dictation failed after ${(SystemClock.elapsedRealtime() - startedAt) / 1000} s, toast shown")
         main.post {
             Toast.makeText(this, R.string.mic_failed, Toast.LENGTH_LONG).show()
             running = false
@@ -507,7 +545,7 @@ class RecordingService : Service() {
 
     private fun refresh() {
         main.post {
-            if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true))
+            if (running) post(recording = true)
             changed()
         }
     }
@@ -527,8 +565,10 @@ class RecordingService : Service() {
         if (endTold) return
         endTold = true
         val ending = told()
-        if (ending == null) stopForeground(STOP_FOREGROUND_REMOVE)
-        else {
+        if (ending == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            EventLog.info("notification", "removed, nothing to tell")
+        } else {
             // The end is put in the notification while it is still the service's own, then the
             // service lets it go: Android reposts the service's notification as it lets it go,
             // which would cover an end posted before.
@@ -547,7 +587,7 @@ class RecordingService : Service() {
             val ended = try {
                 transcribe()
             } catch (e: Throwable) {
-                Log.e(TAG, "transcription stopped", e)
+                EventLog.error("transcription", "transcription stopped", e)
                 note(getString(R.string.transcription_failed, e.message ?: e.javaClass.simpleName))
                 false
             }
@@ -572,7 +612,7 @@ class RecordingService : Service() {
         val dir = dictations(this).path
         val modelDir = model(this)
         if (!ModelDownload.ready(this)) {
-            Log.i(TAG, "transcription waits for its model")
+            EventLog.info("model", "transcription waits for its model")
             note(getString(R.string.model_missing_note))
             return false
         }
@@ -583,12 +623,13 @@ class RecordingService : Service() {
         val loadStarted = SystemClock.elapsedRealtime()
         // The AI chip is asked for: the core uses it only when its output agrees with the
         // processor's on a known sound, and falls back on the processor otherwise.
+        EventLog.info("model", "load asked: npu true, threads $THREADS")
         val model = Core.loadModel("$libraries/libonnxruntime.so", modelDir.path, true, File(noBackupFilesDir, "npu").path, THREADS)
         try {
             val engine = Core.engine(model)
             RecordingService.engine = engine
             val refusal = Core.npuRefusal(model)
-            Log.i(TAG, "model loaded in ${SystemClock.elapsedRealtime() - loadStarted} ms on $engine${if (refusal.isEmpty()) "" else ", AI chip refused: $refusal"}")
+            EventLog.info("model", "model loaded in ${SystemClock.elapsedRealtime() - loadStarted} ms on $engine${if (refusal.isEmpty()) "" else ", AI chip refused: $refusal"}")
             // Which engine answered and how fast are in the log, for who builds the app, not on the screen.
             note(null)
             // A dictation whose text cannot be made (its file is damaged) is left for this run,
@@ -610,14 +651,14 @@ class RecordingService : Service() {
                 try {
                     transcribeOne(next, model)
                 } catch (e: IOException) {
-                    Log.e(TAG, "no text for ${next.name}", e)
+                    EventLog.error("transcription", "no text for ${next.name}", e)
                     if (next == current) SystemClock.sleep(2000) else failed += next
                 }
             }
         } finally {
             val freeing = SystemClock.elapsedRealtime()
             Core.freeModel(model)
-            Log.i(TAG, "model freed in ${SystemClock.elapsedRealtime() - freeing} ms")
+            EventLog.info("model", "model freed in ${SystemClock.elapsedRealtime() - freeing} ms")
         }
         return true
     }
@@ -629,7 +670,7 @@ class RecordingService : Service() {
             kept.mkdirs()
             for (file in listOf(sound, File(sound.path.removeSuffix(".wav") + ".txt"))) file.copyTo(File(kept, file.name), overwrite = true)
         } catch (e: IOException) {
-            Log.e(TAG, "sound not kept: ${sound.name}", e)
+            EventLog.error("service", "sound not kept: ${sound.name}", e)
         }
     }
 
@@ -650,17 +691,17 @@ class RecordingService : Service() {
                 }
                 holdsVoice = !ended && Core.holdsVoice(handle)
                 if (added.isNotEmpty()) {
-                    Log.i(TAG, "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
+                    EventLog.info("transcription", "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
                     said = true
                     if (sound in recorded) madeText = true else recovered = true
                     if (!ended) {
                         lastWords = "$lastWords ${added.replace("\n\n", " ")}".trim().takeLast(LAST_WORDS * 2)
-                        main.post { if (running) getSystemService(NotificationManager::class.java).notify(1, notification(recording = true)) }
+                        main.post { if (running) post(recording = true) }
                     }
                     changed()
                 }
                 if (Core.isWhole(handle)) {
-                    Log.i(TAG, "text whole: ${sound.name}")
+                    EventLog.info("transcription", "text whole: ${sound.name}")
                     if (Settings.keepSound.on(this)) keep(sound)
                     if (said && Settings.copyOnStop.on(this)) copy()
                     changed()
@@ -688,9 +729,9 @@ class RecordingService : Service() {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
             Core.giveBack(dir)
             copied = true
-            Log.i(TAG, "text copied: ${text.length} characters")
+            EventLog.info("clipboard", "text copied: ${text.length} characters")
         } catch (e: RuntimeException) {
-            Log.e(TAG, "text not copied", e)
+            EventLog.error("clipboard", "text not copied: ${text.length} characters", e)
             copyRefused = true
         }
     }
@@ -776,12 +817,14 @@ class RecordingService : Service() {
         val missing = Core.untranscribed(dictations(this).path, null).isNotEmpty()
         val made = madeText || recovered
         if (!made && !missing) return null
-        val title = getString(when {
-            !made -> R.string.not_ready_title
-            missing -> R.string.ready_part_title
-            copied && !copyRefused -> R.string.copied_title
-            else -> R.string.ready_title
-        })
+        val (kind, titleId) = when {
+            !made -> "not ready" to R.string.not_ready_title
+            missing -> "ready except a part" to R.string.ready_part_title
+            copied && !copyRefused -> "copied" to R.string.copied_title
+            else -> "ready" to R.string.ready_title
+        }
+        val title = getString(titleId)
+        EventLog.info("notification", "$kind posted, recovered $recovered, copy refused $copyRefused, notifications enabled ${notificationsEnabled()}")
         val text = listOfNotNull(
             if (recovered) getString(R.string.ready_recovered) else null,
             when {

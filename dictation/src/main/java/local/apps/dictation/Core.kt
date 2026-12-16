@@ -85,4 +85,13 @@ object Core {
 
     /** The frame empties: every dictation whose text is whole leaves; the others stay until their text is made. */
     external fun clear(dir: String)
+
+    /** Appends [line] to the event log in [dir], which keeps two files of at most 1 MiB. */
+    external fun appendEvent(dir: String, line: String)
+
+    /** [header] then the whole event log of [dir], sealed with age to the maintainer's key. */
+    external fun sealedEvents(dir: String, header: String): ByteArray
+
+    /** Whether the release version [latest] is newer than [current]; false when either does not parse. */
+    external fun newer(latest: String, current: String): Boolean
 }

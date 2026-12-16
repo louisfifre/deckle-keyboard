@@ -12,6 +12,7 @@
 
 pub mod chip_graph;
 pub mod dictations;
+pub mod events;
 pub mod level;
 pub mod parakeet;
 pub mod resample;

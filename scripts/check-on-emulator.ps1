@@ -285,12 +285,15 @@ try {
         Save-Screen 'dark-idle'
         Tap '^Settings$'
         Start-Sleep 2
-        # The sheet opens at half height: once the model has loaded, the line that tells where it
-        # runs pushes the version under the screen's bottom. The sheet is pulled up first.
+        # The sheet opens at half height and its rows outgrow the screen: its top is read first,
+        # then it is pulled up and scrolled until the version shows.
+        $settings = @((Find-Node '^Copy text when a dictation stops$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ })
         $size = ((Shell 'wm size') -replace '(?s).*: (\d+)x(\d+)\s*$', '$1 $2') -split ' '
         Shell "input swipe $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.75)) $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.25)) 300" | Out-Null
         Start-Sleep 1
-        $settings = (Find-Node '^Copy text when a dictation stops$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ }
+        Shell "input swipe $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.75)) $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.25)) 300" | Out-Null
+        Start-Sleep 1
+        $settings += @((Find-Node '^Version$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ -and $_ -notin $settings })
         Save-Screen 'dark-settings'
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Shell 'cmd uimode night no' | Out-Null
@@ -411,7 +414,7 @@ try {
         Start-Sleep 2
         # The bar changed: Pause now stands where the stop's neighbour is.
         $labels = (Test-Node '^Stop$') -and (Test-Node '^Pause$')
-        $stopShown = $labels -or ((& $adb -e logcat -d -s Dictation) -match 'recording started')
+        $stopShown = $labels -or ((& $adb -e logcat -d -s Dictation) -match 'dictation started')
         # Fold the keyboard, switch to the other one, leave the app, lock for 10 s.
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Start-Sleep 1

@@ -6,7 +6,7 @@ What the user does with their body to start an action, such as touching the scre
 
 ### Keyboard bar
 
-The dictation's own keyboard: a bar without keys, shown under the field the user types in once they have chosen it as their keyboard. Not reviewed by the maintainer.
+The dictation's own keyboard: a bar with a microphone, a few keys and the texts copied, shown under the field the user types in once they have chosen it as their keyboard. Not reviewed by the maintainer.
 
 ### Lock
 

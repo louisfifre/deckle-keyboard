@@ -23,11 +23,11 @@ This spec starts from Deckle's dictation spec, which says how dictation works on
 3. They are never cut off: the listening goes on through a hesitation or a silence, however long, and with the screen [locked][lock] in a pocket.
 4. Only their voice counts: a rub or a noise around them does not pass for speech.
 5. Three hours hold up as well as two minutes, and nothing of what they said is lost, whatever the phone does meanwhile.
-6. They change subject, pause, resume: the change of subject is marked automatically or by one gesture of theirs, and the text keeps these separations.
+6. They change subject, pause, resume: a long pause starts a new paragraph, and the text keeps these separations.
 7. To find their thread again, their last words read at a glance, without hiding what they are doing.
 8. The transcription says what they said and what they meant, and nothing they did not say.
-9. What they say is transcribed on the phone or on a machine of their own, never by an outside service.
-10. At the end they have the text, and nothing else: the sound of what they said does not stay on the phone.
+9. What they say is transcribed on the phone, never by an outside service.
+10. At the end they have the text, and nothing else: the sound of what they said does not stay on the phone, unless they chose to keep it.
 11. The experience is the same on the computer and on the phone.
 
 ## Journey
@@ -39,9 +39,8 @@ This spec starts from Deckle's dictation spec, which says how dictation works on
 | find their thread again | show their last words at a glance, out of the way of what they are doing |
 | stop listening for a while, then go on | [suspend][suspend] the dictation and take it up again in the same text *(11 December)* |
 | dictate into the field they are typing in | start and stop the dictation from a [bar under that field][keyboard-bar], and keep it going wherever they go next *(11 December)* |
-| change subject, pause, resume | mark the change of subject automatically or on one gesture of theirs, and keep these separations in the text |
+| change subject, pause, resume | start a new paragraph after a long pause, and keep these separations in the text |
 | stop and use what they said | stop on the same gesture, and have the whole text ready, framed, for them to put where they want |
-| choose once how their dictations are rewritten | apply that choice to every dictation, without asking again |
 
 Thinking aloud, finding the thread and changing subject happen together, while the dictation runs.
 
@@ -51,8 +50,8 @@ Thinking aloud, finding the thread and changing subject happen together, while t
 2. Everything the product tells the user reaches them with animations off as well.
 3. Everything the product tells the user reaches them with colours off as well.
 4. Whatever stops a dictation, what was said in it is found again, and the product says so when it gives it back, and when only part of it came back.
-5. Smoothed or not, the transcription keeps what the [user][user] said and what they meant.
-6. Nothing the user says leaves the phone, except for a machine of their own.
+5. The transcription keeps what the [user][user] said and what they meant.
+6. Nothing the user says leaves the phone.
 
 ## Workflow
 
@@ -64,11 +63,11 @@ When it goes well:
 2. Nothing is taken from what they were doing: they go on with it.
 3. The first words they say after the gesture are in the text: they wait for no signal to speak.
 4. The product shows them that it listens, in the phone's notifications.
-5. *(11 December)* One dictation runs at a time, whatever door started it: the application, the tile of the quick settings, the [keyboard bar][keyboard-bar] or the notification. Every door shows the same state, and each can stop the dictation another one started.
+5. *(11 December)* One dictation runs at a time, whatever door started it: the application, the tile of the quick settings or the [keyboard bar][keyboard-bar]. Every door and the notification show the same state, and each can stop the dictation another one started.
 
 Otherwise:
 
-5. Nothing can transcribe speech, on the phone or on the machine of their own that does it: no dictation starts, and the product tells them what is missing and where to get it.
+5. Nothing can transcribe speech on the phone: no dictation starts, and the product tells them what is missing and where to get it.
 6. The user has not let the product use the microphone: no dictation starts, and the product asks for it.
 7. No microphone can be used: no dictation starts, and the product tells them so.
 8. *(11 December)* Android refuses the keyboard bar the microphone: the dictation starts the way the tile starts it, through a window that shows for an instant and closes.
@@ -108,18 +107,13 @@ When it goes well:
 
 1. A glance at the phone is enough to read the last words they said, in the dictation's notification: the newest words are always in view, and the older ones make room for them. *(11 December)* The notification shows no duration; its buttons suspend or resume, and stop.
 2. On the [locked][lock] screen, the notification shows their words when the phone's own setting shows the content of notifications there, and only that it listens otherwise.
-3. When their text is rewritten while they speak, what they are reading does not move.
-
-Otherwise:
-
-4. A rewrite fails: they keep the text they were reading.
 
 ### Changing subject
 
 When it goes well:
 
 1. They change subject, pause and resume without taking the phone out.
-2. The change of subject is marked automatically, or by one [gesture][gesture] of theirs.
+2. A pause of the paragraph length marks the change of subject: what they say after it starts a new paragraph.
 3. The text keeps each subject apart.
 
 ### Stopping
@@ -127,7 +121,7 @@ When it goes well:
 When it goes well:
 
 1. The same [gesture][gesture] stops the dictation at once: the last words said before it are in the text, and nothing said after it is.
-2. *(11 December)* The whole text, rewritten when they chose it, is put on the phone's clipboard, ready for them to paste where they want, unless they turned that off; the product writes it into no field by itself. The dictation's own notification then says, in one line, that the text is copied: no second notification appears, nothing rings, and the notification does not reach a watch.
+2. *(11 December)* The whole text is put on the phone's clipboard, ready for them to paste where they want, unless they turned that off; the product writes it into no field by itself. The dictation's own notification then says, in one line, that the text is copied: no second notification appears, nothing rings, and the notification does not reach a watch.
 3. *(11 December)* The whole text is copied and pastes whole, however long the dictation was: three hours of speech hold.
 4. *(11 December)* When the dictation was stopped from the tile, the quick settings fold away, so that the user sees the notification say the text is copied.
 
@@ -135,25 +129,17 @@ Otherwise:
 
 5. Nothing was said: nothing is made ready, the dictation's notification goes, and whatever they had ready to paste before stays ready.
 6. Part of what they said was recorded but could not be transcribed: the rest is ready, and the product tells them a part is missing.
-7. A rewrite fails: they still get their whole text, without that rewrite, and the product tells them.
-8. The text cannot be made ready, or the phone refuses to copy it: the product tells them, and the text is not lost.
-9. The phone stopped the dictation, because it ended the product, ran out of battery or ran short of room: the next time the product starts, it gives back the text of everything said until then, as said under [Nothing of what they said is lost](#nothing-of-what-they-said-is-lost).
+7. The text cannot be made ready, or the phone refuses to copy it: the product tells them, and the text is not lost.
+8. The phone stopped the dictation, because it ended the product, ran out of battery or ran short of room: the next time the product starts, it gives back the text of everything said until then, as said under [Nothing of what they said is lost](#nothing-of-what-they-said-is-lost).
 
 ### The keyboard bar
 
 *(11 December)* When it goes well:
 
-1. Once the user has chosen the [keyboard bar][keyboard-bar] as their keyboard, it shows under the field they type in: no keys, a microphone, and a button back to the keyboard they used before.
-2. The microphone starts the dictation; while the dictation runs, it becomes the stop button in the same place, and the button that [suspends][suspend] it shows beside it. The bar shows the last words, and no duration, no sound level and no word of state.
+1. Once the user has chosen the [keyboard bar][keyboard-bar] as their keyboard, it shows under the field they type in: a microphone, and two tabs that choose what shows under the bar. One holds a few keys: space, delete, enter, a key that takes back the last change, and the characters a command line asks for. The other holds the texts copied while this keyboard is the chosen one; a touch writes one whole into the field. After a copy, the bar also offers the text just copied, until it is written from there or another copy replaces it. Android draws the buttons that fold the keyboard and switch it; the bar has none of its own.
+2. The microphone starts the dictation; while the dictation runs, it becomes the stop button in the same place, and the button that [suspends][suspend] it shows beside it. Beside the keys, the bar shows the last words; it shows no duration, no sound level and no word of state.
 3. The dictation goes on when the keyboard folds, when the user switches to another keyboard, leaves the application or [locks][lock] the phone; when the bar shows again, it shows the dictation as it stands.
 4. The product never chooses its keyboard for the user. While another keyboard is chosen, the bar does not run and loads nothing.
-
-### Choosing the rewriting
-
-1. The [user][user] chooses once whether their dictations are rewritten, and how, by their length. The choice holds for every dictation until they change it.
-2. The choice is a list of steps. Each step starts from the length the user gives it, and a step from 0 starts at the first word. A dictation shorter than the first step stays as said.
-3. The steps follow their lengths: the user never orders them by hand.
-4. The user can always add a step. They can remove any step while there are two or more; the other steps keep the lengths they start from. One step always remains.
 
 ## How the phone answers, where it matters most
 
@@ -161,17 +147,17 @@ Otherwise:
 
 1. The listening ends only on the [gesture][gesture] that stops it: no length of time, no silence and no [lock][lock] of the screen ends it.
 2. The product transcribes the voice utterance by utterance while the [user][user] speaks; a silence ends an utterance, and the listening goes on.
-3. Only Silero, the voice detection model, judges what is voice; the sound level never does.
+3. Only Silero, the voice detection model, judges what is voice in the text; the sound level never does. The sound level only tells whether a voice was heard at all in the first seconds.
 4. A silence of the cut length ends an utterance, 1 s unless the user sets another: its text joins the text before it with a space. The cut length is the same however long the utterance has lasted.
-5. When the voice resumes after a pause of the paragraph length, 5 s unless the user sets another, its text starts a new paragraph. The paragraph length is always longer than the cut length. This paragraph is the only structure the transcription gives the text; the rest belongs to the rewrite.
+5. When the voice resumes after a pause of the paragraph length, 5 s unless the user sets another, its text starts a new paragraph. The paragraph length is always longer than the cut length. This paragraph is the only structure the transcription gives the text.
 6. The product always cuts the voice into utterances, the way Deckle cuts it; no setting turns the cutting off. An utterance that reaches the most audio the speech model takes at once is cut at its quietest moment and joined with a space, with no trace in the text, so that no utterance holds more than the phone's memory can transcribe at once.
 
 ### Nothing of what they said is lost
 
 1. While the [user][user] speaks, the product keeps on the phone the sound of the dictation and the text transcribed so far, protected so that only the user can read them.
 2. Keeping them never makes the listening wait.
-3. Once the text is given back, or the dictation is thrown away, the product removes what it kept.
-4. When a dictation ended before its text was given back, the next time the product starts it transcribes again what it kept, takes the kept text where the sound gives none, and tells the user what came back.
+3. Once the text is given back, the product removes the sound it kept. The text stays in the application until the user clears it, or until the next dictation clears it when they chose so.
+4. When a dictation ended before its text was given back, the next time the product opens it takes the text kept so far, transcribes the sound kept after it, and tells the user what came back.
 
 ### The sound it hears
 
@@ -187,13 +173,10 @@ Each difference holds because the phone is used otherwise than the computer; eve
 4. **The phone holds little memory.** Cutting the voice into utterances, which Deckle does to transcribe while the user speaks, is also what lets the phone transcribe hours of speech: no utterance may outgrow what the phone can transcribe at once. So the voice is always cut, and no setting turns the cutting off.
 5. **The microphone is shared with the phone's calls and assistant.** Android gives silence to the dictation while another use holds the microphone; the product says so rather than appear to listen.
 6. **Android changes the sound before handing it over, unless asked not to.** The product asks for the raw sound and makes what the transcription needs itself, because the user wants their own sound, not one the phone has reworked.
-7. **The phone may lack the power to transcribe.** The transcription runs on the phone or on a machine of the user's own, never on an outside service.
-
-The rule of Deckle's spec on the fold that holds the steps is left out: where the steps sit on the phone's screen follows Android's conventions, and the choice they express is the same.
 
 ## Limits
 
-1. A dictation's sound is not something the user keeps: it exists on the phone only so that nothing is lost until its text is given back. The product offers no list of past dictations and no way to listen to one again.
+1. A dictation's sound is not something the user keeps, unless they turn on keeping the sound of every dictation: otherwise it exists on the phone only so that nothing is lost until its text is given back. The product offers no list of past dictations and no way to listen to one again.
 2. Turning a recording the user already has into text is another goal, which Deckle serves on the computer; this one starts from the user's voice.
 3. While another use holds the microphone, what the user says is not heard: Android gives the dictation silence, and no answer can bring those words back.
 4. *(11 December)* Android carries a copied text from one application to another in one transfer, of about a million bytes. Measured on the emulator: 521,189 characters, nine hours of speech, copy and come back whole; 1,042,379 characters are refused. Past that ceiling the product says the copy was refused, and the text stays in the application.

@@ -70,12 +70,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -296,7 +294,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                 Surface(Modifier.weight(1f).fillMaxWidth().padding(2.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     // Scrolled from the bottom: the text grows upwards and its newest words stay in view.
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-                        Text(words, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                        Text(words, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 Row(Modifier.fillMaxWidth().height(KEY_ROW)) {

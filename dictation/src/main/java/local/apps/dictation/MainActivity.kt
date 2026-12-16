@@ -52,7 +52,9 @@ import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FlexibleBottomAppBar
@@ -77,6 +80,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
@@ -109,6 +113,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -189,7 +194,6 @@ class MainActivity : ComponentActivity() {
                             if (!copy(text)) scope.launch { snackbar.showSnackbar(getString(R.string.copy_failed)) }
                             Core.giveBack(dir)
                         },
-                        onClear = { Core.clear(dir); version++; EventLog.info("activity", "frame cleared") },
                         onDictate = {
                             refused = false
                             EventLog.info("activity", "dictation button: ${if (recording) "stop" else "start"}")
@@ -265,40 +269,39 @@ class MainActivity : ComponentActivity() {
         hasText: Boolean,
         onSettings: () -> Unit,
         onCopy: () -> Unit,
-        onClear: () -> Unit,
         onDictate: () -> Unit,
     ) {
         FlexibleBottomAppBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             expandedHeight = TOOLBAR_HEIGHT,
         ) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Action(R.drawable.settings, R.string.settings, Modifier, onClick = onSettings)
-                // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-                Action(R.drawable.copy, R.string.copy, Modifier, enabled = hasText, onClick = onCopy)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Action(R.drawable.settings, R.string.settings, ButtonDefaults.MinHeight, filled = false, Modifier, onClick = onSettings)
             }
             Action(
                 if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start,
-                Modifier.semantics { stateDescription = state }, filled = true, onClick = onDictate,
+                ButtonDefaults.MediumContainerHeight, filled = true, Modifier.semantics { stateDescription = state }, onClick = onDictate,
             )
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Action(R.drawable.clear, R.string.clear, Modifier, enabled = hasText, onClick = onClear)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                // Android 13 and later confirm a copy themselves: the app adds no message of its own.
+                Action(R.drawable.copy, R.string.copy, ButtonDefaults.MinHeight, filled = false, Modifier, enabled = hasText, onClick = onCopy)
             }
         }
     }
 
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun Action(icon: Int, word: Int, modifier: Modifier, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+    private fun Action(icon: Int, word: Int, size: Dp, filled: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
         val content: @Composable RowScope.() -> Unit = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(painterResource(icon), contentDescription = null)
-                Text(stringResource(word), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
+            Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.iconSizeFor(size)))
+            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(size)))
+            Text(stringResource(word), style = if (filled) ButtonDefaults.textStyleFor(size) else LocalTextStyle.current, maxLines = 1)
         }
-        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-        val shape = MaterialTheme.shapes.large
-        if (filled) Button(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
-        else TextButton(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
+        val padding = ButtonDefaults.contentPaddingFor(size)
+        if (filled) Button(
+            onClick, shapes = ButtonDefaults.shapesFor(size), modifier = modifier.heightIn(min = size), enabled = enabled,
+            contentPadding = padding, content = content,
+        ) else TextButton(onClick, modifier.heightIn(min = size), enabled, contentPadding = padding, content = content)
     }
 
     @Composable

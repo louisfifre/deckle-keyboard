@@ -14,6 +14,7 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -46,13 +47,16 @@ import java.text.NumberFormat
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,14 +66,22 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FlexibleBottomAppBar
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -109,6 +121,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -157,6 +170,7 @@ class MainActivity : ComponentActivity() {
         val loading = notice == getString(R.string.model_loading)
         var noticeOpen by remember { mutableStateOf(false) }
         var settingsOpen by remember { mutableStateOf(false) }
+        var profilesOpen by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val alert = notice?.takeIf { it != getString(R.string.model_loading) && it != getString(R.string.model_missing_note) }
@@ -173,7 +187,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Scaffold(
+        if (profilesOpen) ProfilesScreen(onBack = { profilesOpen = false }) else Scaffold(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
@@ -189,7 +203,6 @@ class MainActivity : ComponentActivity() {
                             if (!copy(text)) scope.launch { snackbar.showSnackbar(getString(R.string.copy_failed)) }
                             Core.giveBack(dir)
                         },
-                        onClear = { Core.clear(dir); version++; EventLog.info("activity", "frame cleared") },
                         onDictate = {
                             refused = false
                             EventLog.info("activity", "dictation button: ${if (recording) "stop" else "start"}")
@@ -254,7 +267,7 @@ class MainActivity : ComponentActivity() {
                 if (recording) VoiceLine(live, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LEVEL_ROOM))
             }
         }
-        if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false })
+        if (settingsOpen) SettingsSheet(modelReady, onClose = { settingsOpen = false }, onProfiles = { settingsOpen = false; profilesOpen = true })
     }
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -265,40 +278,39 @@ class MainActivity : ComponentActivity() {
         hasText: Boolean,
         onSettings: () -> Unit,
         onCopy: () -> Unit,
-        onClear: () -> Unit,
         onDictate: () -> Unit,
     ) {
         FlexibleBottomAppBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             expandedHeight = TOOLBAR_HEIGHT,
         ) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Action(R.drawable.settings, R.string.settings, Modifier, onClick = onSettings)
-                // Android 13 and later confirm a copy themselves: the app adds no message of its own.
-                Action(R.drawable.copy, R.string.copy, Modifier, enabled = hasText, onClick = onCopy)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Action(R.drawable.settings, R.string.settings, ButtonDefaults.MinHeight, filled = false, Modifier, onClick = onSettings)
             }
             Action(
                 if (recording) R.drawable.stop else R.drawable.mic, if (recording) R.string.stop else R.string.start,
-                Modifier.semantics { stateDescription = state }, filled = true, onClick = onDictate,
+                ButtonDefaults.MediumContainerHeight, filled = true, Modifier.semantics { stateDescription = state }, onClick = onDictate,
             )
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Action(R.drawable.clear, R.string.clear, Modifier, enabled = hasText, onClick = onClear)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                // Android 13 and later confirm a copy themselves: the app adds no message of its own.
+                Action(R.drawable.copy, R.string.copy, ButtonDefaults.MinHeight, filled = false, Modifier, enabled = hasText, onClick = onCopy)
             }
         }
     }
 
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun Action(icon: Int, word: Int, modifier: Modifier, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+    private fun Action(icon: Int, word: Int, size: Dp, filled: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
         val content: @Composable RowScope.() -> Unit = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(painterResource(icon), contentDescription = null)
-                Text(stringResource(word), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
+            Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.iconSizeFor(size)))
+            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(size)))
+            Text(stringResource(word), style = ButtonDefaults.textStyleFor(size), maxLines = 1)
         }
-        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-        val shape = MaterialTheme.shapes.large
-        if (filled) Button(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
-        else TextButton(onClick, modifier, enabled, shape = shape, contentPadding = padding, content = content)
+        val padding = ButtonDefaults.contentPaddingFor(size)
+        if (filled) Button(
+            onClick, shapes = ButtonDefaults.shapesFor(size), modifier = modifier.heightIn(min = size), enabled = enabled,
+            contentPadding = padding, content = content,
+        ) else TextButton(onClick, modifier.heightIn(min = size), enabled, contentPadding = padding, content = content)
     }
 
     @Composable
@@ -488,7 +500,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit) {
+    private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit, onProfiles: () -> Unit) {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             var tab by remember { mutableIntStateOf(0) }
@@ -508,7 +520,34 @@ class MainActivity : ComponentActivity() {
                         colors = colors,
                         modifier = Modifier.toggleable(keep, role = Role.Switch) { Settings.keepSound.set(this@MainActivity, it); version++ },
                     )
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.profiles)) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(shownName(Settings.Profiles.active(this@MainActivity).also { version }), style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(8.dp))
+                                Icon(painterResource(R.drawable.chevron_right), null)
+                            }
+                        },
+                        colors = colors,
+                        modifier = Modifier.clickable { onProfiles() },
+                    )
                 } else {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.send_log)) },
+                        supportingContent = { Text(stringResource(R.string.send_log_help)) },
+                        leadingContent = { Icon(painterResource(R.drawable.send), null) },
+                        trailingContent = { Icon(painterResource(R.drawable.chevron_right), null) },
+                        colors = colors,
+                        modifier = Modifier.clickable { sendLog() },
+                    )
+                    HorizontalDivider()
+                    Text(
+                        stringResource(R.string.settings_information),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Info(
                         R.string.settings_model,
                         if (modelReady) stringResource(R.string.settings_model_ready, gigabytes(ModelDownload.total()))
@@ -518,12 +557,6 @@ class MainActivity : ComponentActivity() {
                         Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
                     }
                     Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.send_log)) },
-                        supportingContent = { Text(stringResource(R.string.send_log_help)) },
-                        colors = colors,
-                        modifier = Modifier.clickable { sendLog() },
-                    )
                 }
             }
         }
@@ -543,8 +576,85 @@ class MainActivity : ComponentActivity() {
                     selected = ms == chosen,
                     onClick = { setting.set(this@MainActivity, ms); version++ },
                     shape = SegmentedButtonDefaults.itemShape(i, setting.values.size),
-                ) { Text(stringResource(R.string.settings_seconds, NumberFormat.getInstance().format(ms / 1000.0))) }
+                ) { Text(seconds(ms)) }
             }
+        }
+    }
+
+    @Composable
+    private fun seconds(ms: Int) = stringResource(R.string.settings_seconds, NumberFormat.getInstance().format(ms / 1000.0))
+
+    @Composable
+    private fun shownName(name: String) = if (name == Settings.Profiles.FIRST) stringResource(R.string.profile_default) else name
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun ProfilesScreen(onBack: () -> Unit) {
+        BackHandler(onBack = onBack)
+        var creating by remember { mutableStateOf(false) }
+        val names = Settings.Profiles.names(this).also { version }
+        val active = Settings.Profiles.active(this).also { version }
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.profiles)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.arrow_back), contentDescription = stringResource(R.string.back)) }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                )
+            },
+            floatingActionButton = {
+                val newProfile = stringResource(R.string.profile_new)
+                ExtendedFloatingActionButton(
+                    onClick = { creating = true },
+                    modifier = Modifier.semantics { contentDescription = newProfile },
+                    icon = { Icon(painterResource(R.drawable.add), null) },
+                    text = { Text(stringResource(R.string.profile_new)) },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+                val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                names.forEach { name ->
+                    ListItem(
+                        leadingContent = { RadioButton(selected = name == active, onClick = null) },
+                        headlineContent = { Text(shownName(name)) },
+                        supportingContent = {
+                            Text(stringResource(R.string.profile_values, seconds(Settings.cut.value(this@MainActivity, name)), seconds(Settings.paragraph.value(this@MainActivity, name))))
+                        },
+                        trailingContent = if (name != Settings.Profiles.FIRST) {
+                            {
+                                IconButton(onClick = { Settings.Profiles.remove(this@MainActivity, name); version++ }) {
+                                    Icon(painterResource(R.drawable.delete), contentDescription = stringResource(R.string.profile_delete))
+                                }
+                            }
+                        } else null,
+                        colors = colors,
+                        modifier = Modifier.selectable(selected = name == active, role = Role.RadioButton) {
+                            Settings.Profiles.choose(this@MainActivity, name); version++
+                        },
+                    )
+                }
+            }
+        }
+        if (creating) {
+            var name by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { creating = false },
+                title = { Text(stringResource(R.string.profile_new)) },
+                text = {
+                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.profile_name)) }, singleLine = true)
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { Settings.Profiles.add(this@MainActivity, name); version++; creating = false },
+                        enabled = name.isNotBlank() && name.trim() !in names,
+                    ) { Text(stringResource(R.string.profile_create)) }
+                },
+                dismissButton = { TextButton(onClick = { creating = false }) { Text(stringResource(R.string.profile_cancel)) } },
+            )
         }
     }
 
@@ -552,7 +662,7 @@ class MainActivity : ComponentActivity() {
     private fun Info(label: Int, value: String) {
         ListItem(
             headlineContent = { Text(stringResource(label)) },
-            supportingContent = { Text(value) },
+            trailingContent = { Text(value, style = MaterialTheme.typography.labelSmall) },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         )
     }

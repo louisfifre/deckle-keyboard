@@ -55,7 +55,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,11 +78,13 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.WavyProgressIndicatorDefaults
@@ -474,43 +475,50 @@ class MainActivity : ComponentActivity() {
     private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit) {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-                val keep = Settings.keepSound.on(this@MainActivity).also { version }
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_keep)) },
-                    trailingContent = { Switch(checked = keep, onCheckedChange = null) },
-                    colors = colors,
-                    modifier = Modifier.toggleable(keep, role = Role.Switch) { Settings.keepSound.set(this@MainActivity, it); version++ },
-                )
-                Length(colors, R.string.settings_cut, R.string.settings_cut_help, Settings.cut)
-                Length(colors, R.string.settings_paragraph, R.string.settings_paragraph_help, Settings.paragraph)
-                Spacer(Modifier.height(8.dp))
-                Info(
-                    R.string.settings_model,
-                    if (modelReady) stringResource(R.string.settings_model_ready, gigabytes(ModelDownload.total()))
-                    else stringResource(R.string.settings_model_missing),
-                )
-                RecordingService.engine.also { version }?.let {
-                    Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
+            var tab by remember { mutableIntStateOf(0) }
+            PrimaryTabRow(selectedTabIndex = tab) {
+                listOf(R.string.settings_tab_dictation, R.string.settings_tab_about).forEachIndexed { i, label ->
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(stringResource(label)) })
                 }
-                Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.send_log)) },
-                    supportingContent = { Text(stringResource(R.string.send_log_help)) },
-                    colors = colors,
-                    modifier = Modifier.clickable { sendLog() },
-                )
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+                if (tab == 0) {
+                    Length(colors, R.string.settings_cut, Settings.cut)
+                    Length(colors, R.string.settings_paragraph, Settings.paragraph)
+                    val keep = Settings.keepSound.on(this@MainActivity).also { version }
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.settings_keep)) },
+                        trailingContent = { Switch(checked = keep, onCheckedChange = null) },
+                        colors = colors,
+                        modifier = Modifier.toggleable(keep, role = Role.Switch) { Settings.keepSound.set(this@MainActivity, it); version++ },
+                    )
+                } else {
+                    Info(
+                        R.string.settings_model,
+                        if (modelReady) stringResource(R.string.settings_model_ready, gigabytes(ModelDownload.total()))
+                        else stringResource(R.string.settings_model_missing),
+                    )
+                    RecordingService.engine.also { version }?.let {
+                        Info(R.string.settings_engine, stringResource(when (it) { "npu" -> R.string.engine_npu; "gpu" -> R.string.engine_gpu; else -> R.string.engine_processor }))
+                    }
+                    Info(R.string.settings_version, packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.send_log)) },
+                        supportingContent = { Text(stringResource(R.string.send_log_help)) },
+                        colors = colors,
+                        modifier = Modifier.clickable { sendLog() },
+                    )
+                }
             }
         }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Length(colors: androidx.compose.material3.ListItemColors, title: Int, help: Int?, setting: Settings.Choice) {
+    private fun Length(colors: androidx.compose.material3.ListItemColors, title: Int, setting: Settings.Choice) {
         val chosen = setting.value(this).also { version }
         ListItem(
             headlineContent = { Text(stringResource(title)) },
-            supportingContent = help?.let { { Text(stringResource(it)) } },
             colors = colors,
         )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

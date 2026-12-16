@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.PackageInstaller
 import android.os.Bundle
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.clickable
 import androidx.core.content.FileProvider
 import java.io.File
@@ -121,9 +123,18 @@ class MainActivity : ComponentActivity() {
     /** A failure of an action of the screen, told like the other notices until its dialog closes. */
     private var told by mutableStateOf<String?>(null)
 
+    /** The release the app can update to, null when none is offered; and the percent downloaded while it downloads. */
+    private var release by mutableStateOf<Update.Release?>(null)
+    private var updating by mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Thread {
+            val latest = Update.latest()
+            if (Update.offered(latest)) runOnUiThread { release = latest }
+        }.start()
+        if (savedInstanceState == null) installStatus(intent)
         setContent {
             val context = LocalContext.current
             MaterialExpressiveTheme(
@@ -211,12 +222,26 @@ class MainActivity : ComponentActivity() {
                                 Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
                             }
                         }
+                        val offered = release
+                        val percent = updating
+                        if (percent != null) {
+                            Text(
+                                stringResource(R.string.update_downloading, percent),
+                                Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, top = 16.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (offered != null) {
+                            FilledTonalButton(onClick = { update(offered) }, Modifier.padding(start = TEXT_INSET, end = TEXT_INSET, top = 16.dp)) {
+                                Text(stringResource(R.string.update_to, offered.version))
+                            }
+                        }
                         // The newest words stay in view: each time the text grows, the frame follows its end.
                         val scroll = rememberScrollState()
                         LaunchedEffect(text, busy) { scroll.animateScrollTo(scroll.maxValue) }
                         Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null) 16.dp else 0.dp, bottom = 16.dp),
+                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null || release != null || updating != null) 16.dp else 0.dp, bottom = 16.dp),
                         ) {
                             Words(text, frameColor)
                             // The waiting line keeps its room for the whole dictation, so that the text never moves as it comes and goes.
@@ -597,6 +622,44 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { sendFailed(e) }
             }
         }.start()
+    }
+
+    /** Downloads [offered] off the main thread, showing the percent, then hands it to the installer. */
+    private fun update(offered: Update.Release) {
+        updating = 0
+        EventLog.info("update", "update to ${offered.version} pressed")
+        Thread {
+            try {
+                val apk = Update.download(this, offered) { runOnUiThread { updating = it } }
+                Update.install(this, apk)
+                runOnUiThread { updating = null }
+            } catch (e: Exception) {
+                EventLog.error("update", "update to ${offered.version} failed", e)
+                runOnUiThread {
+                    updating = null
+                    told = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        installStatus(intent)
+    }
+
+    private fun installStatus(intent: Intent) {
+        if (intent.action != Update.INSTALL_STATUS) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val name = EventLog.constant(PackageInstaller::class.java, "STATUS_", status)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            EventLog.info("update", "installer asks the user to confirm")
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { startActivity(it) }
+            return
+        }
+        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        EventLog.info("update", "installer status $name: $message")
+        if (status != PackageInstaller.STATUS_SUCCESS) told = getString(R.string.update_failed, message ?: name)
     }
 
     private fun sendFailed(e: Exception) {

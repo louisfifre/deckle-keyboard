@@ -67,7 +67,6 @@
     <string name="keyboard_name">Deckle Keyboard</string>
     <string name="tab_keys">Keys</string>
     <string name="tab_clips">Copied texts</string>
-    <!-- Shown in place of a copied text that its app marked as sensitive, such as a password. -->
     <string name="paste_hidden">••••••</string>
     <string name="clips_empty">Nothing copied yet</string>
     <string name="key_space">Space</string>

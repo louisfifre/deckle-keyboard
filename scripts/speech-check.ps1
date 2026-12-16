@@ -1,7 +1,3 @@
-# What the emulator checks of the transcription need on the PC: a long dictation spoken by
-# Windows' own French voice, and a word-by-word comparison of the app's text with what was said.
-# Dot-sourced by check-on-emulator.ps1.
-
 Add-Type -AssemblyName System.Speech
 Add-Type -TypeDefinition @'
 public static class SpeechCheck {

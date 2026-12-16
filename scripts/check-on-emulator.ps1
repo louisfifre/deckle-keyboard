@@ -1,6 +1,3 @@
-# Runs the dictation checks on the emulator and films each one.
-# Each check leaves <name>.mp4 (the emulator screen) and <name>.txt (its result)
-# in checks/<date>/, which git ignores. How to run it: docs/emulator-checks.md.
 param(
     [string]$Avd = 'phone37',
     [switch]$SkipBuild,

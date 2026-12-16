@@ -16,5 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "deckle-keyboard"
 
-// One module per application.
 include(":dictation")

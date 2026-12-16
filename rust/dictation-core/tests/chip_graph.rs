@@ -1,10 +1,4 @@
-//! The encoder as the AI chip gets it (`chip_graph`), checked on the processor: this test runs
-//! only when the machine names ONNX Runtime's library in `DICTATION_ORT` and the model's folder
-//! in `DICTATION_MODEL` (see `speech.rs`), and is skipped otherwise. The chip itself is not on
-//! this machine: what is proven here is that the rewrite leaves the processor's result as it was.
-//! It has its own file, hence its own process: ONNX Runtime allows one environment per process,
-//! and `chip.rs` loads the model's own.
-
+// Its own file, hence its own process: ONNX Runtime allows one environment per process, and chip.rs loads the model's own.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +6,6 @@ use dictation_core::chip_graph::scale_layer_norms;
 use ort::session::Session;
 use ort::value::Tensor;
 
-/// The encoder's layer normalizations, all of which the chip gets scaled.
 const LAYER_NORMS: usize = 120;
 
 struct Setup {
@@ -38,7 +31,6 @@ impl Drop for Setup {
     }
 }
 
-/// The encoder's frames, [1, 1024, steps] flattened, for mel columns that vary like speech's.
 fn frames(session: &mut Session) -> Vec<f32> {
     let (bands, width, valid) = (128usize, 1008usize, 1001i64);
     let mut seed = 7u32;
@@ -71,8 +63,6 @@ fn the_encoder_rewritten_for_the_chip_gives_the_processor_the_same_frames() {
     let (before, after) = (frames(&mut open(&original)), frames(&mut open(&rewritten)));
 
     assert_eq!(before.len(), after.len());
-    // Dividing by a power of two is exact, but for the inputs too small for FP16 to hold whole
-    // once divided (below 2^-14): each frame may move in its last digits, never in its direction.
     let steps = before.len() / 1024;
     let frame = |values: &[f32], t: usize| (0..1024).map(|d| f64::from(values[d * steps + t])).collect::<Vec<_>>();
     let cosine = |x: &[f64], y: &[f64]| {

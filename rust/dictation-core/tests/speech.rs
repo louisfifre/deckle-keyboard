@@ -1,12 +1,3 @@
-//! The whole chain on a real model and a long recording: these tests run only when the machine
-//! names them, through three variables, and are skipped otherwise.
-//!
-//! - `DICTATION_ORT`: ONNX Runtime's library (onnxruntime.dll on Windows);
-//! - `DICTATION_MODEL`: the folder holding the model's files (see `parakeet::MODEL_FILES`);
-//! - `DICTATION_SPEECH`: a WAV of speech, with beside it the same name in `.txt`, its text.
-//!
-//! The emulator check builds such a recording from `scripts/fixtures/long-dictation.fr.txt`.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,7 +35,6 @@ impl Drop for Setup {
     }
 }
 
-/// Lower case, letters and digits only, one word per item.
 fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -53,10 +43,8 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Words of the reference missing from the text, and words wrong or added, by edit distance.
 fn compare(reference: &str, text: &str) -> (usize, usize, usize) {
     let (r, t) = (words(reference), words(text));
-    // cost[i][j], with the operations behind it: (edits, deletions).
     let mut row: Vec<(usize, usize)> = (0..=t.len()).map(|j| (j, 0)).collect();
     for i in 1..=r.len() {
         let mut next = vec![(i, i); t.len() + 1];
@@ -91,8 +79,6 @@ fn a_long_dictation_comes_out_whole() {
     assert!(edits * 100 <= count * 8, "more than 8 % of the words are wrong");
 }
 
-/// Runs only on a phone whose model folder holds the encoder compiled ahead for its AI chip
-/// (`parakeet::COMPILED_AHEAD`), which `DICTATION_CHIP` says by being set.
 #[test]
 fn a_dictation_comes_out_on_the_ai_chip_as_on_the_processor() {
     if std::env::var("DICTATION_CHIP").is_err() {
@@ -125,7 +111,6 @@ fn a_dictation_comes_out_on_the_ai_chip_as_on_the_processor() {
 #[test]
 fn a_dictation_cut_in_the_middle_goes_on_where_its_text_stops() {
     let Some(mut s) = setup("resumed") else { return };
-    // The app dies after a few steps: the transcriber is dropped with its text half made.
     let mut first = Transcriber::open(&s.speech).unwrap();
     let mut steps = 0;
     while Journal::read(&journal_of(&s.speech)).unwrap().text.split(' ').count() < 200 {

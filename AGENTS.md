@@ -6,7 +6,7 @@ This repository holds Deckle Keyboard, the maintainer's Android dictation app: i
 
 ## Rules
 
-Application code is written here, not taken from another application: looking at how one is made is allowed, copying is not. Each brick starts from the least code that does its job, and leaves an explanation of its choices in `docs/`, in French, for the maintainer, who learns from code that exists.
+Application code is written here, not taken from another application: looking at how one is made is allowed, copying is not. Each brick starts from the least code that does its job.
 
 The repository lives in the private git, the remote `origin`, which receives every branch and tag; GitHub, the remote `github`, receives only main and its tags. A release comes only from the publish script, and making a release or the repository public is the maintainer's decision.
 
@@ -23,13 +23,12 @@ cd rust; cargo test; cd ..
 
 Gradle builds the Rust core for each Android ABI with the NDK's clang as linker (task `buildRust`), so the NDK named by `ndkVersion` and the Rust std for `aarch64-linux-android` and `x86_64-linux-android` must be installed.
 
-The APK lands in `dictation/build/outputs/apk/debug/`. How the machine is set up: `docs/workshop-setup.md`.
+The APK lands in `dictation/build/outputs/apk/debug/`.
 
 `.\scripts\publish-release.ps1` builds the release APK of the version main carries and checks that it is signed by the key of the app installed on the maintainer's phone; with `-Publish` it uploads it as a GitHub release and writes `CHANGELOG.md` from the commit history. A version is raised at the merge into main, in `dictation/build.gradle.kts` and with its tag `dictation-vX.Y.Z`; the script never raises one.
 
-`.\scripts\check-on-emulator.ps1` runs the recorder's checks on the emulator, always with `-no-audio`, and leaves an MP4 and a result per check in `checks/`, which git ignores: `docs/emulator-checks.md`.
+`.\scripts\check-on-emulator.ps1` runs the recorder's checks on the emulator, always with `-no-audio`, and leaves an MP4 and a result per check in `checks/`, which git ignores.
 
 ## Where the rest lives
 
 - What each application does for the maintainer: `specs/`, one file per goal, and `specs/phone.md` for the whole.
-- Why a brick is built as it is, and how to install it on the phone: `docs/`.

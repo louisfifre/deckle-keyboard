@@ -2,11 +2,9 @@ use dictation_core::{Moment, Recording, repair, wav};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// A rate other than 16 kHz, so that a test fails if the core falls back on a fixed one.
 const RATE: u32 = 48_000;
 const SECOND: usize = (RATE * 2) as usize;
 
-/// A fresh folder per test, removed when the test ends (even on failure).
 struct Dir(PathBuf);
 
 impl Dir {

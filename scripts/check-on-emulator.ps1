@@ -1,8 +1,6 @@
 param(
     [string]$Avd = 'phone37',
     [switch]$SkipBuild,
-    # A folder holding the speech model's files (see parakeet::MODEL_FILES), pushed to the
-    # emulator when it lacks them; without it, the app downloads them itself.
     [string]$ModelDir,
     [string[]]$Only
 )
@@ -28,7 +26,6 @@ if (-not $SkipBuild) {
     try { .\gradlew.bat -q :dictation:assembleDebug; if ($LASTEXITCODE) { throw 'build failed' } } finally { Pop-Location }
 }
 
-# The script starts its own emulator, always with -no-audio: the PC's microphone is never used.
 if ((& $adb devices) -match '^emulator-') { throw 'An emulator is already running: close it, the script starts its own with -no-audio.' }
 Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $Avd, '-memory', '4096', '-no-audio', '-no-window', '-no-boot-anim', '-no-snapshot-save' `
     -WindowStyle Hidden -RedirectStandardOutput "$out\emulator.log" -RedirectStandardError "$out\emulator-errors.log" | Out-Null
@@ -37,13 +34,10 @@ while ((Shell 'getprop sys.boot_completed').Trim() -ne '1') { Start-Sleep 2 }
 
 try {
     Adb install -r -g "$root\dictation\build\outputs\apk\debug\dictation-debug.apk" | Out-Null
-    # A dictation left from an earlier run would be transcribed first and delay the checks.
     Shell "run-as $pkg sh -c 'rm -rf files/dictations files/test-microphone.wav'" | Out-Null
-    # A check that failed midway may have left its lock code: it is cleared first.
     Shell 'locksettings clear --old 1234 >/dev/null 2>&1; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global stay_on_while_plugged_in 0; cmd uimode night no' | Out-Null
     Adb logcat -c
 
-    # The first node on screen whose text, or label for a screen reader, matches.
     function Find-Node([string]$pattern) {
         $deadline = (Get-Date).AddSeconds(90)
         while ((Get-Date) -lt $deadline) {
@@ -53,7 +47,6 @@ try {
                 $nodes = ([xml]$dump).SelectNodes('//node')
                 $node = $nodes | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1
                 if ($node) { return $node }
-                # A slow emulator says "<app> isn't responding" over the screen: wait for it.
                 $wait = $nodes | Where-Object { $_.text -eq 'Wait' } | Select-Object -First 1
                 if ($wait -and ($nodes | Where-Object { $_.text -match "isn't responding$" })) {
                     $null = $wait.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
@@ -64,18 +57,14 @@ try {
         }
         throw "nothing on screen matches '$pattern'"
     }
-    # The centre of that node, as "x y".
     function Find-Text([string]$pattern) {
         $null = (Find-Node $pattern).bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]'
         "$(([int]$Matches[1] + [int]$Matches[3]) / 2) $(([int]$Matches[2] + [int]$Matches[4]) / 2)"
     }
     function Tap([string]$pattern) { Shell "input tap $(Find-Text $pattern)" | Out-Null }
-    # A slow emulator can show "<app> isn't responding" over every screen: closed first.
     function Open-App { Shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; am start -W -n $pkg/.MainActivity" | Out-Null; Start-Sleep 2 }
 
-    # The newest dictation's file: its name, its rate, its seconds of sound by file size, and its seconds by header.
     function Get-Dictation {
-        # The newest sound: its text's journal lies beside it, and is often newer.
         $name = ((Shell "run-as $pkg ls -t files/dictations").Split("`n") | Where-Object { $_.Trim() -like '*.wav' } | Select-Object -First 1).Trim()
         $size = [long](Shell "run-as $pkg stat -c %s files/dictations/$name")
         $rate, $bytesPerSecond = (Shell "run-as $pkg od -An -tu4 -j24 -N8 files/dictations/$name").Trim() -split '\s+' | ForEach-Object { [long]$_ }
@@ -85,21 +74,14 @@ try {
             FileSeconds = [math]::Round(($size - 44) / $bytesPerSecond, 2); HeaderSeconds = [math]::Round($data / $bytesPerSecond, 2)
         }
     }
-    # The dump can also name another app's service (its "Last ANR service"): only this one counts.
     function Test-Recording { (Shell "dumpsys activity services $pkg/.RecordingService") -match "ServiceRecord\{\S+ \S+ $([regex]::Escape($pkg))/\.RecordingService" }
-    # Whether a node matches on the screen now, without waiting for one.
     function Test-Node([string]$pattern) {
         Shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' | Out-Null
         $dump = (Adb exec-out cat /sdcard/ui.xml) -join "`n"
         if ($dump -notmatch '<hierarchy') { return $false }
         [bool](([xml]$dump).SelectNodes('//node') | Where-Object { $_.text -match $pattern -or $_.'content-desc' -match $pattern } | Select-Object -First 1)
     }
-    # Touches a button of the dictation's notification, the panel pulled down first. A notification
-    # below another one is shown folded, its buttons hidden: the dictation's is unfolded first.
     function Tap-NotificationButton([string]$button, [string]$title) {
-        # The app's screen moves while it records or loads the model, and Android's screen reader
-        # may then not find the screen still: the app goes out of view first, and the panel is
-        # folded and pulled down again until the reader sees it.
         Shell 'input keyevent KEYCODE_HOME' | Out-Null
         for ($try = 0; $try -lt 6; $try++) {
             Start-Sleep 1
@@ -112,7 +94,6 @@ try {
                 return
             }
             if (Test-Node $title) {
-                # A notification below another one is shown folded, its buttons hidden: unfold it.
                 $xml = [xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")
                 $nodes = $xml.SelectNodes('//node')
                 $null = ($nodes | Where-Object { $_.text -match $title } | Select-Object -First 1).bounds -match '\[\d+,(\d+)\]'
@@ -130,18 +111,14 @@ try {
         }
         throw "no button '$button' in the dictation's notification"
     }
-    # The app's notifications now: how many, and on which channels.
     function Get-AppNotifications { @((Shell 'dumpsys notification --noredact') -split "`n" | Where-Object { $_ -match "NotificationRecord\(.*pkg=$([regex]::Escape($pkg))" }) }
     function Get-Notifications { ((Shell 'dumpsys notification --noredact') -split "`n" | Where-Object { $_ -match 'android\.(title|text)=' }) -join "`n" }
-    # Once stopped, the service stays until the text of what was said is made, then ends: true
-    # when it still runs after 30 s.
     function Test-StillRunning {
         for ($i = 0; $i -lt 30; $i++) { if (-not (Test-Recording)) { return $false }; Start-Sleep 1 }
         $true
     }
 
     $results = [ordered]@{}
-    # Films one check: $body returns its result lines and whether it passed.
     function Invoke-Check([string]$name, [scriptblock]$body) {
         if ($Only -and $name -notin $Only) { return }
         Write-Host "check: $name"
@@ -159,17 +136,12 @@ try {
         $results[$name] = $verdict
     }
 
-    # The screen in light and dark, idle and recording; the video shows the button start and stop.
     function Save-Screen([string]$shot) {
         Shell "screencap -p /sdcard/$shot.png" | Out-Null
         Adb pull "/sdcard/$shot.png" "$out\screen-$shot.png" | Out-Null
         Shell "rm /sdcard/$shot.png" | Out-Null
     }
-    # The model first: without it the screen offers only its download, and no dictation starts.
-    # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
-    # microphone, in real time. The dictation is spoken by Windows' French voice.
 
-    # The model: pushed from the PC when -ModelDir is given, otherwise downloaded by the app.
     $modelOnPhone = "/sdcard/Android/data/$pkg/files/model"
     function Install-Model {
         Open-App
@@ -251,12 +223,10 @@ try {
     $modelSource = Install-Model
     Write-Host "model: $modelSource"
 
-    # The screen as Android describes it now: every node of the app, and what a user can touch.
     function Get-Screen {
         $null = Find-Node '^(Start|Stop)$'
         $nodes = ([xml]((Adb exec-out cat /sdcard/ui.xml) -join "`n")).SelectNodes('//node') | Where-Object { $_.package -eq $pkg }
         [pscustomobject]@{
-            # The label of each control: its own, or the one of the icon or text inside it.
             Controls = @($nodes | Where-Object { $_.clickable -eq 'true' } | ForEach-Object {
                 $label = @($_.'content-desc', $_.text) + @($_.SelectNodes('.//node') | ForEach-Object { $_.'content-desc'; $_.text }) | Where-Object { $_ } | Select-Object -First 1
                 "$label$(if ($_.enabled -eq 'false') { ' (disabled)' })"
@@ -266,8 +236,6 @@ try {
         }
     }
 
-    # The screen in light and dark, idle and recording, and the settings: the controls are only
-    # the toolbar's, nothing is written while the frame is empty, and the button says its action.
     Invoke-Check 'screen' {
         Open-App
         $idle = Get-Screen
@@ -285,8 +253,6 @@ try {
         Save-Screen 'dark-idle'
         Tap '^Settings$'
         Start-Sleep 2
-        # The sheet opens at half height and its rows outgrow the screen: its top is read first,
-        # then it is pulled up and scrolled until the version shows.
         $settings = @((Find-Node '^Copy text when a dictation stops$').OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ })
         $size = ((Shell 'wm size') -replace '(?s).*: (\d+)x(\d+)\s*$', '$1 $2') -split ' '
         Shell "input swipe $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.75)) $([int]([int]$size[0] / 2)) $([int]([int]$size[1] * 0.25)) 300" | Out-Null
@@ -298,10 +264,8 @@ try {
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Shell 'cmd uimode night no' | Out-Null
         Start-Sleep 2
-        # The notice symbol may show: the first load of the model is told while it lasts.
         $controls = { param($screen) @($screen.Controls | Where-Object { $_ -ne 'Message' }) }
         $toolbar = 'Clear (disabled)', 'Copy (disabled)', 'Settings', 'Start'
-        # On the empty frame, the only words are the controls' own.
         $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Copy', 'Start', 'Clear'))
         $recordingOk = -not (Compare-Object (& $controls $recording) ('Clear (disabled)', 'Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
         $stoppedOk = -not (Compare-Object (& $controls $stopped) $toolbar)
@@ -316,11 +280,6 @@ try {
             "settings sheet: $($settings -join ' | ')"
     }
 
-    # The dictation keyboard: asleep while another keyboard is chosen; once chosen, its bar under
-    # a field of another app writes the copied text into the field, its keys write and delete
-    # there, and its microphone starts the dictation,
-    # which goes on when the keyboard folds, when the user switches keyboard, leaves the app
-    # and locks; back on the bar, it shows the stop.
     Invoke-Check 'keyboard' {
         $ime = "$pkg/.DictationKeyboard"
         $before = (Shell 'settings get secure default_input_method').Trim()
@@ -340,9 +299,6 @@ try {
         $asleep = -not (& $bound)
         Shell "ime set $ime" | Out-Null
         Start-Sleep 2
-        # Android's screen reader may leave the keyboard's window out of its description: the
-        # bar's buttons are then found from the keyboard window's place, the stop at the right
-        # end, the pause beside it.
         $density = [int]((Shell 'wm density') -replace '(?s).*density: (\d+)\s*$', '$1') / 160
         $tapBar = { param([string]$label, [int]$fromRight)
             if (Test-Node "^$label$") { Tap "^$label$"; return 'by its label' }
@@ -356,16 +312,11 @@ try {
         Start-Sleep 2
         $shown = (Shell 'dumpsys input_method') -match 'mInputShown=true'
         $bar = $shown -and ((Shell 'dumpsys input_method') -match 'DictationKeyboard')
-        # With gestures, Android draws the buttons that fold the keyboard and switch it inside
-        # the keyboard's window: their strip starts under the bar and its keys, 200 dp high, never on them.
         $above = $true; $strip = 'Android draws no buttons in the keyboard window here'
         if ((Shell 'dumpsys input_method') -match 'mImeDrawsImeNavBar=true mNavigationBarFrame=\S+ \S+ \S+ \d+,(\d+)-') {
             $top = [int]$Matches[1]; $above = $top -ge [int](200 * $density) - 1
             $strip = "Android's buttons start $top px down the keyboard window, the bar and its keys are $([int](200 * $density)) px high"
         }
-        # The text just copied, offered in the bar: a word typed in the field, then cut from it,
-        # comes back when the bar's offer is touched, written by the keyboard itself. Its place is
-        # worked out before the cut. The field is left empty.
         $cut = $false; $pasted = $false
         $w = Shell 'dumpsys window InputMethod'
         if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
@@ -378,10 +329,6 @@ try {
             $pasted = Test-Node '^deckle$'
         }
         Shell 'input keycombination 113 29; input keyevent KEYCODE_DEL' | Out-Null
-        # Under the bar: the copied texts, where the word cut above stands and a touch writes it;
-        # then the keys, where delete takes its last letter, undo gives it back, and space and
-        # the slash are written.
-        # The keyboard keeps its height, so every place is counted from the same window.
         $listed = $false; $deleted = $false; $undone = $false; $typed = $false
         if ($w -match 'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]' -or $w -match 'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
             $left = [int]$Matches[1]; $right = [int]$Matches[3]; $barY = [int]$Matches[2] + [int](28 * $density)
@@ -401,7 +348,6 @@ try {
             Shell "input tap $($right - [int](86 * $density)) $row3" | Out-Null
             Start-Sleep 1
             $undone = Test-Node '^deckle$'
-            # The space key stands between two keys at each side; the slash is the first at its right.
             $space = [int](($left + $right - [int](48 * $density)) / 2)
             Shell "input tap $space $row3; input tap $($right - [int](134 * $density)) $row3" | Out-Null
             Start-Sleep 1
@@ -412,10 +358,8 @@ try {
         $started = $false
         for ($i = 0; $i -lt 15 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
         Start-Sleep 2
-        # The bar changed: Pause now stands where the stop's neighbour is.
         $labels = (Test-Node '^Stop$') -and (Test-Node '^Pause$')
         $stopShown = $labels -or ((& $adb -e logcat -d -s Dictation) -match 'dictation started')
-        # Fold the keyboard, switch to the other one, leave the app, lock for 10 s.
         Shell 'input keyevent KEYCODE_BACK' | Out-Null
         Start-Sleep 1
         Shell "ime set $before" | Out-Null
@@ -433,7 +377,6 @@ try {
         Start-Sleep 2
         $stopBack = ((Shell 'dumpsys input_method') -match 'mInputShown=true') -and (Test-Recording)
         $null = & $tapBar 'Stop' 0; $elapsed = ((Get-Date) - $start).TotalSeconds
-        # How the keys look in the dark theme, kept for the eye: nothing is checked on it.
         Shell 'cmd uimode night yes' | Out-Null
         Start-Sleep 3
         Save-Screen 'keyboard-keys-dark'
@@ -484,15 +427,11 @@ try {
             "$($dictation.Name) at $($dictation.Rate) Hz: header $($dictation.HeaderSeconds) s, file $($dictation.FileSeconds) s", "service still running: $running"
     }
 
-    # One recording, suspended and resumed: the microphone is given back while suspended, the
-    # resumption works from the locked screen after deep sleep, and the file holds the sound
-    # heard plus the silence written at the suspension, not the time suspended.
     Invoke-Check 'suspend-and-resume-locked' {
         Adb logcat -c
         Open-App
         Tap '^Start$'; $start = Get-Date
         Start-Sleep 5
-        # Android marks the microphone "running" for the app while it records.
         $micUsed = (Shell "cmd appops get $pkg RECORD_AUDIO") -match 'running'
         Tap-NotificationButton '^(Pause|PAUSE)$' '^Recording$'; $suspendedAt = Get-Date
         $suspendedTold = (Get-Notifications) -match 'android\.title=.*Paused'
@@ -505,8 +444,6 @@ try {
             Shell 'dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP' | Out-Null
             Start-Sleep 2
             $locked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
-            # On the screen locked by the code first; should its buttons not be found there, the
-            # screen's description is kept beside the video, and the dictation is resumed unlocked.
             $resumedLocked = $true
             try { Tap-NotificationButton '^(Resume|RESUME)$' '^Paused$' } catch {
                 $resumedLocked = $false
@@ -520,7 +457,6 @@ try {
             Tap-NotificationButton '^(Stop|STOP)$' '^Recording$'; $stoppedAt = Get-Date
         } finally {
             Shell 'locksettings clear --old 1234; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
-            # Never leave a dictation running for the next check.
             if (Test-Recording) { Open-App; try { Tap '^Stop$' } catch {} }
         }
         $running = Test-StillRunning
@@ -529,7 +465,6 @@ try {
         $heard = ($suspendedAt - $start).TotalSeconds + ($stoppedAt - $resumedAt).TotalSeconds
         $opened = ([regex]::Matches($log, 'microphone source')).Count
         $silenced = $log -match 'microphone taken: true|microphone not opened|microphone read failed'
-        # The taps are measured from the PC: a few seconds of margin for the panel to open and fold.
         $fits = $dictation.HeaderSeconds -ge $heard - 6 -and $dictation.HeaderSeconds -le $heard + 2.5 + 6
         $ok = $suspendedTold -and $micUsed -and $micFree -and $deep -eq 'IDLE' -and $locked -and $resumedLocked -and $listeningTold -and $opened -ge 2 -and -not $silenced -and $fits -and -not $running
         $ok, "the notification says Paused: $suspendedTold; the microphone in use before: $micUsed, free meanwhile: $micFree",
@@ -568,7 +503,6 @@ try {
         $tile = "$pkg/.DictationTile"
         Shell "cmd statusbar add-tile $tile" | Out-Null
         Shell 'locksettings set-pin 1234' | Out-Null
-        # From the screen locked by a PIN: the screen goes off, comes back on the lock, and the tile is touched.
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
         Start-Sleep 2
         Shell 'input keyevent KEYCODE_WAKEUP' | Out-Null
@@ -585,7 +519,6 @@ try {
         Start-Sleep 2
         Tap '^Deckle Keyboard$'
         Start-Sleep 2
-        # The stop folds the quick settings away, as the start does.
         $folded = -not (Test-Node '^Deckle Keyboard$')
         Start-Sleep 2
         $stopped = -not (Test-StillRunning)
@@ -598,9 +531,6 @@ try {
             "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
     }
 
-    # ── The text ──────────────────────────────────────────────────────────────────────────
-    # The emulator has no voice: a debuggable build plays files/test-microphone.wav as its
-    # microphone, in real time. The dictation is spoken by Windows' French voice.
 
     $speechFile = "$out\speech.wav"
     $speechSeconds = New-SpeechRecording "$root\scripts\fixtures\long-dictation.fr.txt" $speechFile
@@ -609,9 +539,7 @@ try {
         Adb push $speechFile /data/local/tmp/test-microphone.wav | Out-Null
         Shell "run-as $pkg cp /data/local/tmp/test-microphone.wav files/test-microphone.wav" | Out-Null
     }
-    # The newest dictation's journal: its text, and whether it is whole (its last line has no text).
     function Get-Text {
-        # The journal, not the sound: a copied dictation's sound is gone.
         $name = ((Shell "run-as $pkg ls files/dictations").Split("`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '*.txt' } | Sort-Object -Descending | Select-Object -First 1) -replace '\.txt$', '.wav'
         if (-not $name) { return [pscustomobject]@{ Name = ''; Text = ''; Pauses = 0; Whole = $false } }
         $journal = @((Shell "run-as $pkg cat files/dictations/$($name -replace '\.wav$', '.txt')") -split "`n" | Where-Object { $_.Trim() })
@@ -628,8 +556,6 @@ try {
         }
         Get-Text
     }
-    # The phone's clipboard: this image has no shell command that reads it, so it is pasted into
-    # the search field of Android's settings and read there. Empty when nothing was pasted.
     function Get-PhoneClipboard {
         Shell 'am start -W -a android.settings.SETTINGS' | Out-Null
         Start-Sleep 2
@@ -644,11 +570,8 @@ try {
         $field.text
     }
     function Get-Words([string]$text) { ($text -replace '[^\p{L}\p{N}\s]', ' ').ToLowerInvariant() -split '\s+' | Where-Object { $_ } }
-    # The search field holds one line: two texts are the same when their words are.
     function Test-Same([string]$a, [string]$b) { [bool]$a -and ((Get-Words $a) -join ' ') -eq ((Get-Words $b) -join ' ') }
 
-    # Three dictations in a row, as a user makes them: each stop copies its text and only its
-    # text, each start empties the frame, and a dictation where nothing is said copies nothing.
     Invoke-Check 'dictations-in-a-row' {
         $phrases = 'Le chat dort sur le canapé du salon.', 'Demain matin, nous partirons à la montagne avec les enfants.'
         $sounds = foreach ($i in 0, 1) {
@@ -664,8 +587,6 @@ try {
             Tap '^Start$'
             Start-Sleep ([int]$sound.Seconds + 2)
             Tap '^Stop$'
-            # Waits for the whole text as Wait-Whole does, and reads the notifications meanwhile:
-            # the one that says the text is copied stays a few seconds, then goes by itself.
             $started = Get-Date; $told = $false; $own = @(); $wholeAt = $null
             do {
                 $now = Get-Text
@@ -674,7 +595,6 @@ try {
             } until ($told -or ($wholeAt -and ((Get-Date) - $wholeAt).TotalSeconds -gt 6) -or ((Get-Date) - $started).TotalSeconds -gt 180)
             (Get-Text) | Add-Member -NotePropertyMembers @{ Told = $told; Own = $own } -PassThru
         }
-        # A text matches a phrase when most of the phrase's words are in it.
         $fits = { param($text, $phrase)
             $said = @(Get-Words $phrase); $heard = @(Get-Words $text)
             @($said | Where-Object { $_ -in $heard }).Count * 10 -ge $said.Count * 7
@@ -685,11 +605,8 @@ try {
         $clip1 = Get-PhoneClipboard
         Open-App
         $shown1 = [bool](Find-Node ([regex]::Escape(($first.Text -split ' ')[0..2] -join ' ')))
-        # The end was told by the dictation's own notification: one notification, on its quiet
-        # channel. It only confirmed the copy: it has gone by itself since.
         $told1 = $first.Told
         $own1 = @($first.Own)
-        # Read while Android replaces it, the dump lists the same notification more than once: one key is one notification.
         $keys1 = @($own1 | ForEach-Object { if ($_ -match 'key=([^:]+):') { $Matches[1] } } | Sort-Object -Unique)
         $single1 = $keys1.Count -eq 1 -and -not @($own1 -notmatch 'channel=dictation').Count
         $gone1 = @(Get-AppNotifications).Count -eq 0
@@ -725,7 +642,6 @@ try {
             "3: nothing said; clipboard after the stop: '$clip3'"
     }
 
-    # The engine and its speed are in the log, no longer on the screen.
     $readyNote = { (((& $adb -e logcat -d -s Dictation) -match 'model loaded|times real time' | Select-Object -Last 2) -replace '^.*Dictation: ', '') -join ' / ' }
 
     Invoke-Check 'long-dictation-locked' {
@@ -733,7 +649,6 @@ try {
         Open-App
         Tap '^Start$'; $start = Get-Date
         Start-Sleep 2
-        # Screen off and deep sleep (Doze) for the whole dictation.
         Shell 'input keyevent KEYCODE_SLEEP' | Out-Null
         $idle = Shell 'dumpsys battery unplug; dumpsys deviceidle force-idle'
         Start-Sleep ([int]$speechSeconds + 3)
@@ -799,12 +714,6 @@ try {
             "service still running: $running; a notification says a text is ready although nothing was said: $ready"
     }
 
-    # A text as long as three hours of speech (30,000 words, more than anyone says in three
-    # hours) is copied whole by the app, and the clipboard gives it back whole, through the same
-    # transfer an app that pastes uses; then texts three and six times longer, to find where
-    # Android's ceiling lies. (No field on this image takes a long paste: the search field of
-    # the settings stops at a few thousand characters.) The text is laid in the app as the
-    # journal of a finished dictation, the way a real one ends.
     Invoke-Check 'long-text-copied' {
         $fixture = (Get-Content -Raw -Encoding UTF8 "$root\scripts\fixtures\long-dictation.fr.txt") -replace '\s+', ' '
         $journal = 'files/dictations/dictation-2000-01-02T00-00-00.txt'

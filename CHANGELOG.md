@@ -6,6 +6,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/). This file is generated from the commit
 history by `scripts/changelog.ps1`; do not edit it by hand.
 
+## [0.16.3](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.16.2...dictation-v0.16.3) - 2026-12-16
+
+### Fixed
+
+- Stop announcing the dictated text to TalkBack
+
+## [0.16.2](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.16.1...dictation-v0.16.2) - 2026-12-16
+
+## [0.16.1](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.16.0...dictation-v0.16.1) - 2026-12-16
+
+### Added
+
+- Keyboard accessibility: live last words, state, key actions, 48 dp keys, lasting clipboard offer
+- App accessibility: live text, button state, Clear always shown, centred Start, errors as snackbars, settings help lines
+
+## [0.16.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.15.2...dictation-v0.16.0) - 2026-12-16
+
+### Added
+
+- Read a received event log with the person's age identity
+- Keep the event log in a rotating file, seal it with age and compare release versions
+- Reach the event log and the version check from Kotlin
+- Send every observation through one event hub kept on file
+- Log the life cycle and what the app touches in the system
+- Send the sealed event log through the share sheet
+- Update from the latest GitHub release through Android's installer
+
+### Fixed
+
+- Let the settings sheet scroll, and send the log from its last row
+
+## [0.15.2](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.15.1...dictation-v0.15.2) - 2026-12-16
+
 ## [0.15.1](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.15.0...dictation-v0.15.1) - 2026-12-15
 
 ## [0.15.0](https://github.com/louisfifre/deckle-keyboard/compare/dictation-v0.14.2...dictation-v0.15.0) - 2026-12-15

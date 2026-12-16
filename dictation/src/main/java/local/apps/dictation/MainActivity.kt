@@ -75,6 +75,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -153,6 +154,7 @@ class MainActivity : ComponentActivity() {
         val text = Core.text(dir).also { version }
         val notice = if (refused) getString(R.string.mic_refused) else if (micTaken) getString(R.string.mic_taken)
             else if (noVoice) getString(R.string.no_voice) else told ?: RecordingService.notice.also { version }
+        val loading = notice == getString(R.string.model_loading)
         var noticeOpen by remember { mutableStateOf(false) }
         var settingsOpen by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
@@ -211,7 +213,7 @@ class MainActivity : ComponentActivity() {
                     color = frameColor,
                 ) {
                     Column {
-                        if (notice != null) {
+                        if (notice != null && !loading) {
                             IconButton(onClick = { noticeOpen = true }, Modifier.padding(start = 4.dp, top = 4.dp)) {
                                 Icon(painterResource(R.drawable.info), contentDescription = stringResource(R.string.notice))
                             }
@@ -234,10 +236,10 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(text, busy) { scroll.animateScrollTo(scroll.maxValue) }
                         Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
-                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null || release != null || updating != null) 16.dp else 0.dp, bottom = 16.dp),
+                                .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null || loading || release != null || updating != null) 16.dp else 0.dp, bottom = 16.dp),
                         ) {
                             Words(text, frameColor)
-                            if (busy) Waiting(live)
+                            if (loading) Loading(notice.orEmpty()) else if (busy) Waiting(live)
                         }
                     }
                 }
@@ -379,6 +381,20 @@ class MainActivity : ComponentActivity() {
                     alpha = alpha,
                 )
             }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun Loading(text: String) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LoadingIndicator()
+            Text(
+                text,
+                Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 

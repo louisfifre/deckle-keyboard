@@ -1,9 +1,4 @@
 #!/bin/bash
-# Sets up, in Ubuntu 22.04, what the recipe of the encoder compiled ahead needs: Qualcomm's SDK
-# (QAIRT 2.40) unpacked under /opt/qairt, a Python environment with NeMo for the export, and
-# another with what Qualcomm's converter asks for. Run as root, once.
-#
-# usage: setup.sh <QAIRT zip, v2.40.0.251030>
 set -e
 QAIRT=/opt/qairt/qairt/2.40.0.251030
 export DEBIAN_FRONTEND=noninteractive

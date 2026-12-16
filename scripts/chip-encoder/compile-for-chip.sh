@@ -1,12 +1,4 @@
 #!/bin/bash
-# Compiles the exported encoder for the AI chip of a Snapdragon 8 Gen 3 (SM8650, Hexagon v75),
-# on this computer, with Qualcomm's tools: the converter turns the ONNX graph into a QNN model
-# in 16-bit floats, keeping the inputs and the output as the export has them (--preserve_io),
-# the generator builds it as a library, and the chip's own compiler, which runs here too, makes
-# of it the file the phone loads: a context binary. Beside it goes the one-node graph through
-# which ONNX Runtime loads it. The two files of <out dir>/sm8650 go in the app's model folder.
-#
-# usage: compile-for-chip.sh <dir of the exported encoder.onnx> <out dir>
 QAIRT=${QAIRT:-/opt/qairt/qairt/2.40.0.251030}
 here=$(dirname "$(readlink -f "$0")")
 exported=$(readlink -f "$1")/encoder.onnx

@@ -6,9 +6,8 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsetsController
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -66,12 +66,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -101,8 +109,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * change. Sliding sideways from the space key moves the cursor, by letters, then by words,
  * and sliding left from the delete key deletes letters, then words. Or the
  * texts copied while this keyboard is the chosen one, in place of all that; a touch writes
- * one whole into the field. For a few seconds after a copy, the bar also offers the text just
- * copied. The keyboard writes into the field itself, so the field's app never reads the
+ * one whole into the field. After a copy, the bar also offers the text just copied, until it
+ * is written from there or another copy replaces it. The keyboard writes into the field itself, so the field's app never reads the
  * clipboard. Android draws the buttons that fold the keyboard and switch it; the bar has none
  * of its own.
  *
@@ -129,15 +137,11 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
      * such list; this one lives in memory only, and goes when Android ends the keyboard.
      */
     private val clips = mutableStateListOf<Clip>()
-    /** Whether a text was copied a moment ago: the bar then offers it for a few seconds. */
+    /** Whether a text was copied and not yet written from the bar: the bar offers it until then. */
     private var clipFresh by mutableStateOf(false)
-    private val main = Handler(Looper.getMainLooper())
-    private val clipStale = Runnable { clipFresh = false }
     private val clipWatcher = ClipboardManager.OnPrimaryClipChangedListener {
         readClip()
         clipFresh = true
-        main.removeCallbacks(clipStale)
-        main.postDelayed(clipStale, CLIP_OFFERED_MS)
     }
 
     override fun onCreate() {
@@ -195,7 +199,6 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
 
     override fun onDestroy() {
         RecordingService.unwatch(watcher)
-        main.removeCallbacks(clipStale)
         getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipWatcher)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         EventLog.info("keyboard", "destroyed")
@@ -208,6 +211,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         val words = RecordingService.lastWords.also { version }
         val listening = state == RecordingService.State.LISTENING || state == RecordingService.State.SUSPENDED
         val copied = clip
+        val view = LocalView.current
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             // The keyboard's window reaches to the bottom of the screen: the bar stays above what
             // Android draws there. With gestures, Android draws the buttons that fold the keyboard
@@ -223,16 +227,15 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                     Tab(R.drawable.keyboard, R.string.tab_keys, selected = !clipsOpen) { clipsOpen = false }
                     Tab(R.drawable.paste, R.string.tab_clips, selected = clipsOpen) { clipsOpen = true }
                     // A shortcut to the text just copied: its start, which a touch writes whole
-                    // into the field. It stands there a few seconds after the copy, then goes.
+                    // into the field. It stands there until it is used or another copy replaces it.
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         if (copied != null && clipFresh) SuggestionChip(
-                            onClick = { write(copied.text) },
+                            onClick = { paste(copied.text, view); clipFresh = false },
                             label = {
-                                Text(
-                                    if (copied.hidden) stringResource(R.string.paste_hidden) else copied.start,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (copied.hidden) {
+                                    val hidden = stringResource(R.string.paste_hidden_label)
+                                    Text(stringResource(R.string.paste_hidden), Modifier.clearAndSetSemantics { contentDescription = hidden }, maxLines = 1)
+                                } else Text(copied.start, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
                         )
                     }
@@ -245,7 +248,11 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                             )
                         }
                     }
-                    FilledIconButton(onClick = { if (listening) send(RecordingService.ACTION_STOP) else start() }) {
+                    val stateWord = stringResource(stateWord(state))
+                    FilledIconButton(
+                        onClick = { if (listening) send(RecordingService.ACTION_STOP) else start() },
+                        Modifier.semantics { stateDescription = stateWord },
+                    ) {
                         Icon(
                             painterResource(if (listening) R.drawable.stop else R.drawable.mic),
                             stringResource(if (listening) R.string.stop else R.string.start),
@@ -256,7 +263,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                 // key stands 2 dp inside its place: the first and the last are in line with the
                 // bar's buttons.
                 Box(Modifier.fillMaxWidth().height(KEY_ROW * 3).padding(horizontal = 14.dp)) {
-                    if (clipsOpen) Clips() else Keys(words)
+                    if (clipsOpen) Clips(view) else Keys(words)
                 }
             }
         }
@@ -289,7 +296,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                 Surface(Modifier.weight(1f).fillMaxWidth().padding(2.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     // Scrolled from the bottom: the text grows upwards and its newest words stay in view.
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-                        Text(words, style = MaterialTheme.typography.bodyMedium)
+                        Text(words, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 Row(Modifier.fillMaxWidth().height(KEY_ROW)) {
@@ -300,6 +307,10 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                         Modifier.weight(1f).fillMaxHeight(), slideStep = 8.dp,
                         onSlide = { steps -> repeat(abs(steps)) { moveCursor(left = steps < 0) } }, onRelease = { movingWords = false },
                         onTap = { write(" ") },
+                        actions = listOf(
+                            CustomAccessibilityAction(stringResource(R.string.key_cursor_left)) { moveCursor(left = true); movingWords = false; true },
+                            CustomAccessibilityAction(stringResource(R.string.key_cursor_right)) { moveCursor(left = false); movingWords = false; true },
+                        ),
                     ) { Icon(painterResource(R.drawable.space), stringResource(R.string.key_space)) }
                     CharKey('/')
                     Key(Modifier.width(KEY_ROW).fillMaxHeight(), onTap = ::undo) { Icon(painterResource(R.drawable.undo), stringResource(R.string.key_undo)) }
@@ -312,6 +323,9 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                     Modifier.fillMaxWidth().height(KEY_ROW), repeats = true, slideStep = 12.dp,
                     onSlide = { steps -> repeat(-steps) { deleteBack() } }, onRelease = { deletingWords = false },
                     onTap = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
+                    actions = listOf(
+                        CustomAccessibilityAction(stringResource(R.string.key_delete_word)) { deletingWords = true; deleteBack(); deletingWords = false; true },
+                    ),
                 ) { Icon(painterResource(R.drawable.backspace), stringResource(R.string.key_delete)) }
                 // Ends the line where the field takes lines; where it takes one, does what its
                 // own Enter does (send, search), as any keyboard's.
@@ -332,7 +346,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
 
     /** The copied texts, newest first, in two columns; a touch writes one whole into the field. */
     @Composable
-    private fun Clips() {
+    private fun Clips(view: View) {
         if (clips.isEmpty()) Text(
             stringResource(R.string.clips_empty), Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -342,7 +356,8 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         ) {
             items(clips) { copied ->
                 Surface(
-                    onClick = { write(copied.text) },
+                    onClick = { paste(copied.text, view) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
@@ -358,11 +373,13 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
      * calls it again and again. With a [slideStep], a finger that slides sideways calls
      * [onSlide] at each step, with the steps made since the last call (negative to the left),
      * and the touch then counts for nothing else. [onRelease] is called when the finger leaves.
+     * [actions] offer a screen reader what the gestures do.
      */
     @Composable
     private fun Key(
         modifier: Modifier,
         repeats: Boolean = false, slideStep: Dp = 0.dp, onSlide: (Int) -> Unit = {}, onRelease: () -> Unit = {}, onTap: () -> Unit,
+        actions: List<CustomAccessibilityAction> = emptyList(),
         content: @Composable () -> Unit,
     ) {
         val tap by rememberUpdatedState(onTap)
@@ -375,6 +392,7 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
                     onClick { tap(); true }
+                    customActions = actions
                 }
                 .pointerInput(repeats, slideStep) {
                     val step = slideStep.toPx()
@@ -546,6 +564,12 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         field.endBatchEdit()
     }
 
+    /** Writes a copied text into the field, with the tap a key gives. */
+    private fun paste(text: String, view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        write(text)
+    }
+
     private fun send(action: String) {
         EventLog.info("keyboard", "sent ${action.substringAfterLast('.')}")
         startService(Intent(this, RecordingService::class.java).setAction(action))
@@ -577,16 +601,22 @@ class DictationKeyboard : InputMethodService(), LifecycleOwner, SavedStateRegist
         // Characters written into the field at once: far under what one message to an app holds.
         private const val WRITE_PIECE = 10_000
         private const val CLIPS_KEPT = 30
-        // How long the bar offers the text just copied.
-        private const val CLIP_OFFERED_MS = 10_000L
         // A key that repeats: how long the finger stays before it does, then between two calls.
         private const val HOLD_MS = 400L
         private const val REPEAT_MS = 50L
         private val BAR_HEIGHT = 56.dp
-        // The side of a key's place: the key itself is 40 dp, as the bar's buttons are.
-        private val KEY_ROW = 44.dp
+        // The side of a key's place, Material 3's least touch target: the key itself is 44 dp.
+        private val KEY_ROW = 48.dp
         // The characters a command line asks for at the left of the space key; the slash stands at its right.
         private val LEFT_CHARS = listOf('@', '$')
+
+        /** Where a dictation stands, in a word for a screen reader. */
+        fun stateWord(state: RecordingService.State) = when (state) {
+            RecordingService.State.LISTENING -> R.string.tile_recording
+            RecordingService.State.SUSPENDED -> R.string.tile_suspended
+            RecordingService.State.FINISHING -> R.string.transcribing
+            RecordingService.State.IDLE -> R.string.state_idle
+        }
 
         /** The tile's way: a window without content, which Android lets open the microphone. */
         fun startThroughActivity(service: android.content.Context) {

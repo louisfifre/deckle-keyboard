@@ -18,10 +18,6 @@ object Settings {
 
     val paragraph = Choice("paragraph_ms", 5000, listOf(3000, 5000, 8000))
 
-    val copyOnStop = Switch("copy_on_stop", true)
-
-    val clearOnStart = Switch("clear_on_start", true)
-
     val keepSound = Switch("keep_sound", false)
 
     private fun store(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

@@ -475,20 +475,13 @@ class MainActivity : ComponentActivity() {
         ModalBottomSheet(onDismissRequest = onClose) {
             val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-                for ((label, help, setting) in listOf(
-                    Triple(R.string.settings_copy, R.string.settings_copy_help, Settings.copyOnStop),
-                    Triple(R.string.settings_clear, R.string.settings_clear_help, Settings.clearOnStart),
-                    Triple(R.string.settings_keep, null, Settings.keepSound),
-                )) {
-                    val on = setting.on(this@MainActivity).also { version }
-                    ListItem(
-                        headlineContent = { Text(stringResource(label)) },
-                        supportingContent = help?.let { { Text(stringResource(it)) } },
-                        trailingContent = { Switch(checked = on, onCheckedChange = null) },
-                        colors = colors,
-                        modifier = Modifier.toggleable(on, role = Role.Switch) { setting.set(this@MainActivity, it); version++ },
-                    )
-                }
+                val keep = Settings.keepSound.on(this@MainActivity).also { version }
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_keep)) },
+                    trailingContent = { Switch(checked = keep, onCheckedChange = null) },
+                    colors = colors,
+                    modifier = Modifier.toggleable(keep, role = Role.Switch) { Settings.keepSound.set(this@MainActivity, it); version++ },
+                )
                 Length(colors, R.string.settings_cut, R.string.settings_cut_help, Settings.cut)
                 Length(colors, R.string.settings_paragraph, R.string.settings_paragraph_help, Settings.paragraph)
                 Spacer(Modifier.height(8.dp))

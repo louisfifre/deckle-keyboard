@@ -173,7 +173,7 @@ class RecordingService : Service() {
         startedAt = SystemClock.elapsedRealtime()
         lastWords = ""
         val dir = dictations(this)
-        if (Settings.clearOnStart.on(this)) Core.clear(dir.path)
+        Core.clear(dir.path)
 
         val sound = microphone() ?: run { fail(); return }
         val now = LocalDateTime.now()
@@ -595,7 +595,7 @@ class RecordingService : Service() {
                 if (Core.isWhole(handle)) {
                     EventLog.info("transcription", "text whole: ${sound.name}")
                     if (Settings.keepSound.on(this)) keep(sound)
-                    if (said && Settings.copyOnStop.on(this)) copy()
+                    if (said) copy()
                     changed()
                     return
                 }

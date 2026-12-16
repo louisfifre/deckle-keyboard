@@ -1,27 +1,11 @@
-//! The encoder as the AI chip needs it.
-//!
-//! Qualcomm's AI chip (HTP) computes an FP16 graph in FP16, whose largest value is 65 504. The
-//! encoder's layer normalizations take frames whose variance reaches 2.6·10⁵ in its first layer,
-//! and whose sum of squares passes 65 504 in all of them (measured on the processor, on speech):
-//! computed in FP16, the variance overflows and the normalized frame is lost. A normalization
-//! gives the same result when its input is divided by a number and its epsilon by that number
-//! squared, so each one is given its input divided by 256 and its epsilon by 256². By a power of
-//! two the division is exact, and the processor's output does not change.
-//!
-//! The file is an ONNX model, a protocol buffer: the rewrite walks its fields, changes only the
-//! normalization nodes, adds one constant, and copies everything else as it is, the weights
-//! included, without holding them in memory.
-
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-/// Each normalization's input is multiplied by 2^-SCALE_EXPONENT.
+// The AI chip computes in FP16 (at most 65 504), where the layer normalizations' variance overflows: each input is divided by 256 and its epsilon by 256².
 const SCALE_EXPONENT: u32 = 8;
-/// The name of the constant the inputs are multiplied by.
 const SCALE_NAME: &str = "chip_layer_norm_scale";
 
-// Field numbers of the ONNX schema (onnx.proto) that the rewrite reads or writes.
 const MODEL_GRAPH: u64 = 7;
 const GRAPH_NODE: u64 = 1;
 const GRAPH_INITIALIZER: u64 = 5;
@@ -38,21 +22,16 @@ const TENSOR_DATA_TYPE: u64 = 2;
 const TENSOR_NAME: u64 = 8;
 const TENSOR_RAW_DATA: u64 = 9;
 const TENSOR_FLOAT16: u64 = 10;
-/// ONNX's default epsilon of a normalization that names none.
 const DEFAULT_EPSILON: f32 = 1e-5;
 
-// Protocol buffer wire types.
 const VARINT: u64 = 0;
 const FIXED64: u64 = 1;
 const LENGTH: u64 = 2;
 const FIXED32: u64 = 5;
 
-/// Writes to `to` the FP16 model of `from` with every layer normalization's input divided by 256
-/// and its epsilon by 256²; answers how many normalizations were changed.
 pub fn scale_layer_norms(from: &Path, to: &Path) -> io::Result<usize> {
     let mut input = BufReader::new(File::open(from)?);
     let end = input.get_ref().metadata()?.len();
-    // What the new file is made of, in order: bytes written here, or a stretch of the old file.
     let mut pieces = Vec::new();
     let mut scaled = 0;
     while input.stream_position()? < end {
@@ -114,13 +93,9 @@ pub fn scale_layer_norms(from: &Path, to: &Path) -> io::Result<usize> {
 
 enum Piece {
     Bytes(Vec<u8>),
-    /// Where in the old file, and how many bytes.
     Copy(u64, u64),
 }
 
-/// For a layer normalization node, the two graph entries that replace it: a multiplication of
-/// its input by the scale, then the node itself, reading the scaled input and with its epsilon
-/// divided. None for any other node.
 fn scale_node(node: &[u8]) -> Option<Vec<u8>> {
     let fields = fields(node)?;
     let text = |number| fields.iter().find(|f| f.number == number).map(|f| f.payload);
@@ -162,7 +137,6 @@ fn scale_node(node: &[u8]) -> Option<Vec<u8>> {
     Some(entries)
 }
 
-/// The scale as an FP16 scalar constant: 2^-SCALE_EXPONENT.
 fn scale_constant() -> Vec<u8> {
     let half: u16 = ((15 - SCALE_EXPONENT) as u16) << 10;
     let mut tensor = key(TENSOR_DATA_TYPE, VARINT);
@@ -190,8 +164,6 @@ fn attribute_float(attribute: &[u8]) -> Option<f32> {
     Some(f32::from_le_bytes(f.payload.try_into().ok()?))
 }
 
-/// One field of a message held in memory: its number, its payload (the bytes of a length-delimited
-/// or fixed field, the varint's bytes otherwise), and the whole field as written.
 struct Field<'a> {
     number: u64,
     payload: &'a [u8],
@@ -255,7 +227,6 @@ fn read_varint(input: &mut impl Read) -> io::Result<u64> {
     Err(io::Error::new(io::ErrorKind::InvalidData, "varint too long"))
 }
 
-/// Moves past the payload of a field whose key was just read.
 fn skip(input: &mut BufReader<File>, wire: u64) -> io::Result<()> {
     let length = match wire {
         VARINT => return read_varint(input).map(drop),

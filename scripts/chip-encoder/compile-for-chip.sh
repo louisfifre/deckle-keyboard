@@ -10,7 +10,7 @@ set -e
 qnn-onnx-converter --input_network "$exported" --output_path encoder.cpp --float_bitwidth 16 --preserve_io > convert.log 2>&1
 qnn-model-lib-generator -c encoder.cpp -b encoder.bin -o model_libs -t x86_64-linux-clang > model-lib.log 2>&1
 
-# The chip: SM8650 is soc_id 57. The graph is named after the converter's output file.
+# SM8650 is soc_id 57 for Qualcomm's tools; the graph is named after the converter's output file.
 cat > htp_config.json <<EOF
 {
     "graphs": [ { "vtcm_mb": 8, "O": 3, "graph_names": ["encoder"] } ],

@@ -1,6 +1,3 @@
-//! What the core does with a dictation's sound before and after the speech model: where it
-//! cuts utterances, the rate it hands over, what the journal says, and which files go when the
-//! text is given back. No model is needed here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +11,6 @@ use dictation_core::{Moment, Recording};
 const BACKGROUND: f32 = -65.0;
 const VOICE: f32 = -30.0;
 
-/// Pushes `frames` levels and collects the spans, then flushes.
 fn spans(levels: impl IntoIterator<Item = f32>) -> Vec<Span> {
     let mut segmenter = Segmenter::default();
     let mut spans: Vec<Span> = levels.into_iter().filter_map(|l| segmenter.push(l)).collect();
@@ -26,7 +22,6 @@ fn seconds(s: f32) -> usize {
     (s * 20.0) as usize
 }
 
-/// Speech made of 250 ms words with 100 ms gaps for `speech` s.
 fn talk(speech: f32) -> Vec<f32> {
     (0..seconds(speech)).map(|i| if i % 7 < 5 { VOICE } else { BACKGROUND }).collect()
 }
@@ -89,7 +84,6 @@ fn an_utterance_after_a_long_silence_begins_after_a_pause() {
 
 #[test]
 fn a_breath_that_ends_a_long_utterance_is_not_a_pause() {
-    // 1 s without a voice ends the utterance, and the sentence goes on: it is no paragraph.
     let found = spans([quiet(5.0), talk(26.0), quiet(1.0), talk(3.0), quiet(5.0)].concat());
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(!found[1].pause);
@@ -112,7 +106,6 @@ fn speech_without_a_pause_is_cut_into_utterances_the_model_can_take() {
 
 #[test]
 fn the_background_follows_a_noisy_place() {
-    // A street 25 dB louder than the room: the voice above it still makes one utterance.
     let street = |s| vec![BACKGROUND + 25.0; seconds(s)];
     let loud_talk: Vec<f32> = (0..seconds(4.0)).map(|i| if i % 7 < 5 { VOICE + 15.0 } else { BACKGROUND + 25.0 }).collect();
     assert_eq!(spans([street(40.0), loud_talk, street(10.0)].concat()).len(), 1);
@@ -120,7 +113,6 @@ fn the_background_follows_a_noisy_place() {
 
 #[test]
 fn a_voice_detector_decides_what_is_voice_whatever_the_level() {
-    // A loud noise the detector hears no voice in, then a soft voice it hears, then the noise again.
     let frames = [vec![(VOICE, false); seconds(10.0)], vec![(BACKGROUND, true); seconds(3.0)], vec![(VOICE, false); seconds(10.0)]].concat();
     let mut segmenter = Segmenter::default();
     let mut found: Vec<Span> = frames.iter().filter_map(|(level, voiced)| segmenter.push_judged(*level, *voiced)).collect();
@@ -165,7 +157,6 @@ fn sound_the_model_rate_cannot_hold_is_removed() {
     assert!(amplitude(&out) < 0.01, "amplitude {}", amplitude(&out));
 }
 
-/// A fresh folder per test, removed when the test ends.
 struct Dir(PathBuf);
 
 impl Dir {
@@ -272,7 +263,6 @@ fn copying_removes_only_the_sounds_whose_text_is_whole() {
     assert!(!whole.exists());
     assert!(half.exists());
     assert_eq!(dictations::untranscribed(dir.path(), None), vec![half.clone()]);
-    // The texts stay on screen until the next dictation starts; then the whole one goes.
     assert_eq!(dictations::text(dir.path()), "Un.\n\nDeux.");
     dictations::clear(dir.path());
     assert_eq!(dictations::text(dir.path()), "Deux.");
@@ -286,7 +276,6 @@ fn the_dictation_being_recorded_is_not_waiting_for_its_text() {
     assert_eq!(dictations::untranscribed(dir.path(), None), vec![sound]);
 }
 
-/// Pushes the levels into `segmenter` and collects the spans, then flushes.
 fn spans_with(mut segmenter: Segmenter, levels: impl IntoIterator<Item = f32>) -> Vec<Span> {
     let mut spans: Vec<Span> = levels.into_iter().filter_map(|l| segmenter.push(l)).collect();
     spans.extend(segmenter.flush());

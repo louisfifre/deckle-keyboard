@@ -13,7 +13,6 @@ from onnx import TensorProto, helper, load, save
 exported, out, binary, graph_name = sys.argv[1:5]
 x = next(i for i in load(exported, load_external_data=False).graph.input if i.name == "x")
 bands, columns = (d.dim_value for d in x.type.tensor_type.shape.dim[1:3])
-# The encoder halves the columns three times, each time rounding up.
 frames = columns
 for _ in range(3):
     frames = (frames - 1) // 2 + 1
@@ -28,6 +27,7 @@ graph = helper.make_graph(
     [helper.make_tensor_value_info("encoder_out", TensorProto.FLOAT, [1, 1024, frames])],
 )
 model = helper.make_model(graph, producer_name="MS", opset_imports=[helper.make_opsetid("", 13), helper.make_opsetid("com.microsoft", 1)])
-model.ir_version = 10  # ONNX Runtime 1.29, on the phone, refuses version 14
+# ONNX Runtime 1.29, on the phone, refuses IR version 14.
+model.ir_version = 10
 save(model, out)
 print("written", out, "|", columns, "mel columns,", frames, "frames")

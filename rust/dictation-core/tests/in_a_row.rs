@@ -1,7 +1,3 @@
-//! Several dictations in a row, as the user makes them: what the frame shows at each start and
-//! stop, what goes once a text is copied, and the voice level shown while they speak. No model
-//! is needed: a journal is written as the transcription would write it.
-
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,7 +6,6 @@ use dictation_core::level::{self, RANGE_DB, SMOOTHING, VoiceLevel};
 use dictation_core::transcription::journal_of;
 use dictation_core::{Moment, Recording, dictations};
 
-/// A fresh folder per test, removed when the test ends.
 struct Dir(PathBuf);
 
 impl Dir {
@@ -31,7 +26,6 @@ impl Drop for Dir {
     }
 }
 
-/// A dictation started at `minute`, its sound closed, its journal as the transcription left it.
 fn dictation(dir: &Path, minute: u8, journal: &str) -> PathBuf {
     let at = Moment { year: 2026, month: 12, day: 7, hour: 9, minute, second: 0 };
     let mut recording = Recording::start(dir, at, 48_000).unwrap();
@@ -42,8 +36,6 @@ fn dictation(dir: &Path, minute: u8, journal: &str) -> PathBuf {
     sound
 }
 
-/// What the service does at a stop once the text is whole: the frame's text is what gets
-/// copied, then the sounds whose text is whole go.
 fn stop_and_copy(dir: &Path) -> String {
     let copied = dictations::text(dir);
     dictations::give_back(dir);
@@ -99,9 +91,6 @@ fn a_text_never_copied_still_leaves_the_frame_at_the_next_start() {
     assert_eq!(dictations::text(dir.path()), "");
 }
 
-// ── The voice level ─────────────────────────────────────────────────────────────────────────
-
-/// A quiet room on a raw microphone, and the first level that counts as voice above it.
 const ROOM: f32 = -65.0;
 const FIRST_VOICE: f32 = ROOM + 6.0;
 
@@ -116,7 +105,6 @@ fn the_level_is_nothing_up_to_the_first_voice_and_full_above_its_window() {
 
 #[test]
 fn a_soft_voice_already_shows_well() {
-    // The square root lifts the low part of the window.
     let quarter = level::of_db(FIRST_VOICE + RANGE_DB / 4.0, ROOM);
     assert!((quarter - 0.5).abs() < 1e-6, "{quarter}");
 }
@@ -148,7 +136,6 @@ fn the_level_glides_towards_the_voice_frame_by_frame() {
 
 #[test]
 fn a_voice_far_below_full_scale_shows_over_a_quiet_room() {
-    // A raw microphone has no gain: a voice at arm's length stays near -45 dB.
     let mut shown = in_a_room();
     for _ in 0..10 {
         shown.push(-45.0);

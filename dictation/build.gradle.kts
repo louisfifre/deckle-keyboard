@@ -3,10 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The AI chip and the graphics chip of Qualcomm phones run only through Qualcomm's own runtime,
-// which is closed. A build carries it only when asked, with -Pchip=true; without it, the APK
-// holds free software only and the speech model runs on the processor. A published APK is
-// built without it: scripts/publish-release.ps1 refuses one that carries it.
 val chip = providers.gradleProperty("chip").orNull == "true"
 
 android {
@@ -16,13 +12,10 @@ android {
 
     defaultConfig {
         applicationId = "local.apps.dictation"
-        // Android 14: both phones in question run it or later, and it is the
-        // first version where a microphone foreground service is declared as such.
         minSdk = 34
         targetSdk = 36
         versionCode = 29
         versionName = "0.16.1"
-        // The ABIs the Rust core is built for; ONNX Runtime's plain build comes with more.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         buildConfigField("boolean", "CHIP", "$chip")
     }
@@ -37,9 +30,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // The key of the app installed on the maintainer's phone, the one his machines share as
-            // their debug key: Android updates an app only from an APK signed by the same key.
-            // scripts/publish-release.ps1 refuses an APK signed by any other.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -50,21 +40,11 @@ android {
         sourceSets["main"].assets.directories.add("build/qualcommNotice")
     }
 
-    // The native libraries are written out at install, not read from inside the APK: the Rust
-    // core loads ONNX Runtime by file path, and the AI chip loads its part of Qualcomm's
-    // runtime (the "skel" libraries) the same way, from the folder the app names to it.
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
-// ONNX Runtime runs the speech model: its plain build, for the phone and the emulator alike.
-// With the chip asked for, the phone takes its build with Qualcomm's QNN provider instead,
-// which brings Qualcomm's runtime for the AI chip (com.qualcomm.qti:qnn-runtime); it exists
-// for arm64 only, so the emulator (x86_64) takes the plain build's library, copied beside the Rust core.
 val onnxRuntime = "1.29.0"
 val emulatorOnnxRuntime: Configuration by configurations.creating
-// Qualcomm's runtime again, only to read its notice and license out of its archive: its terms
-// forbid removing them, and the APK packaging leaves them behind. The version is the one
-// onnxruntime-android-qnn depends on: raise the two together.
 val qualcommRuntime: Configuration by configurations.creating
 
 
@@ -81,8 +61,6 @@ dependencies {
     }
 }
 
-// The Rust core (rust/dictation-android) is built for each ABI the APK carries, with the NDK's
-// clang as linker, and its library is copied where the APK packaging looks for native libraries.
 val minSdk = android.defaultConfig.minSdk
 val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
 val clangFolder = "$sdk/ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/windows-x86_64/bin"

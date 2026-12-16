@@ -1,7 +1,3 @@
-//! Where utterances end when the voice detector says what is voice, on real sound: these tests
-//! run only when the machine names what they need, as `speech.rs` does, and are skipped
-//! otherwise. They need no speech model, only the detector's file in `DICTATION_MODEL`.
-
 use std::path::Path;
 
 use dictation_core::resample::{MODEL_RATE, to_model_rate};
@@ -13,7 +9,6 @@ const FRAMES_PER_SECOND: u64 = 1000 / FRAME_MS as u64;
 
 struct Setup {
     voice: Voice,
-    /// The first seconds of the speech recording.
     speech: Vec<i16>,
     rate: u32,
 }
@@ -34,8 +29,6 @@ fn setup() -> Option<Setup> {
     Some(Setup { voice, speech, rate })
 }
 
-/// A noise that never settles, like rain in gusts or a road: its level moves between -55 and
-/// -25 dB below full scale, and changes every 0.2 to 2 s.
 fn changing_noise(samples: usize, rate: u32) -> Vec<i16> {
     let mut seed = 7u32;
     let mut random = move || {
@@ -57,7 +50,6 @@ fn mixed(a: &[i16], b: &[i16]) -> Vec<i16> {
     a.iter().zip(b).map(|(a, b)| a.saturating_add(*b)).collect()
 }
 
-/// The utterances of the sound, cut as the transcription cuts them.
 fn utterances(voice: &mut Voice, samples: &[i16], rate: u32) -> Vec<Span> {
     let frame_samples = (rate * FRAME_MS / 1000) as usize;
     let heard = to_model_rate(samples, rate);
@@ -72,7 +64,6 @@ fn utterances(voice: &mut Voice, samples: &[i16], rate: u32) -> Vec<Span> {
     spans
 }
 
-/// The utterances the level of the sound alone gives.
 fn utterances_by_level(samples: &[i16], rate: u32) -> Vec<Span> {
     let mut segmenter = Segmenter::default();
     let mut spans: Vec<Span> =
@@ -101,7 +92,6 @@ fn a_voice_is_heard() {
 #[test]
 fn in_a_noise_that_changes_the_utterances_end_when_the_voice_stops() {
     let Some(mut s) = setup() else { return };
-    // The voice speaks in the noise, then the noise goes on alone for a minute.
     let noise = changing_noise((SPEECH_SECONDS + 60) * s.rate as usize, s.rate);
     let mut sound = mixed(&s.speech, &noise);
     sound.extend_from_slice(&noise[s.speech.len()..]);
@@ -111,7 +101,6 @@ fn in_a_noise_that_changes_the_utterances_end_when_the_voice_stops() {
     eprintln!("without the noise: {quiet:?}\nin the noise: {found:?}\nby level alone: {:?}", utterances_by_level(&sound, s.rate));
     let (last_quiet, last) = (quiet.last().unwrap().end, found.last().unwrap().end);
     assert!(last <= last_quiet + FRAMES_PER_SECOND, "an utterance goes on {} frames into the noise: {found:?}", last - last_quiet);
-    // The noise takes no word away either: the voice is kept as far as without it.
     let kept = |spans: &[Span]| spans.iter().map(|u| u.end - u.start).sum::<u64>();
     assert!(kept(&found) * 10 >= kept(&quiet) * 9, "the noise hides the voice: {found:?}");
 }

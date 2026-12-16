@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Deckle Keyboard</string>
+    <string name="app_name">Deckle Dictation</string>
     <string name="start">Start</string>
     <string name="stop">Stop</string>
     <!-- Suspends a dictation: the button says "Pause", the word everyone knows on a button; the spec says "suspend". -->
@@ -27,7 +27,7 @@
     <string name="model_waiting_retry">No answer from the server, retrying soon</string>
     <string name="model_waiting_turn">Waiting for other downloads</string>
     <string name="model_waiting_paused">Paused by the phone</string>
-    <string name="model_download_title">Deckle Keyboard: speech model</string>
+    <string name="model_download_title">Deckle Dictation: speech model</string>
     <string name="model_missing_note">Waiting for the speech model. The sound is kept.</string>
     <string name="model_loading">Preparing transcription. The first time on the AI chip can take a few minutes; the sound is kept.</string>
     <string name="transcription_failed">Transcription stopped: %1$s. The sound is kept; it resumes the next time the app opens.</string>
@@ -83,12 +83,12 @@
 
     <string name="copied_title">Text copied</string>
     <string name="ready_title">Text ready</string>
-    <string name="ready_text">Open Deckle Keyboard to copy it.</string>
+    <string name="ready_text">Open Deckle Dictation to copy it.</string>
     <string name="copy_failed">Android didn\'t let this text be copied.</string>
-    <string name="copy_refused">Android didn\'t let it be copied: open Deckle Keyboard to copy it.</string>
+    <string name="copy_refused">Android didn\'t let it be copied: open Deckle Dictation to copy it.</string>
     <string name="ready_recovered">The text of the stopped dictation is back.</string>
     <string name="ready_part_title">Text ready, except a part</string>
-    <string name="ready_part_text">A part isn\'t transcribed yet; its sound is kept. Open Deckle Keyboard to see why.</string>
+    <string name="ready_part_text">A part isn\'t transcribed yet; its sound is kept. Open Deckle Dictation to see why.</string>
     <string name="not_ready_title">Text not ready yet</string>
-    <string name="not_ready_text">Its sound is kept. Open Deckle Keyboard to see why.</string>
+    <string name="not_ready_text">Its sound is kept. Open Deckle Dictation to see why.</string>
 </resources>

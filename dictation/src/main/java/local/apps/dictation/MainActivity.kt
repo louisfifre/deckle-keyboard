@@ -104,9 +104,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -344,7 +342,7 @@ class MainActivity : ComponentActivity() {
         val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
         Text(
             text,
-            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.drawWithContent {
+            Modifier.fillMaxWidth().drawWithContent {
                 drawContent()
                 val veil = 1f - fade.value
                 val laid = layout[0]

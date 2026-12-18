@@ -62,12 +62,6 @@ impl Journal {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct Step {
-    pub text: String,
-    pub whole: bool,
-}
-
 pub struct Transcriber {
     sound: PathBuf,
     journal: File,
@@ -120,10 +114,6 @@ impl Transcriber {
         })
     }
 
-    pub fn sound(&self) -> &Path {
-        &self.sound
-    }
-
     pub fn whole(&self) -> bool {
         self.whole
     }
@@ -136,14 +126,14 @@ impl Transcriber {
         self.segmenter.holds_voice()
     }
 
-    pub fn step(&mut self, model: &mut Model, ended: bool) -> Result<Step, String> {
+    pub fn step(&mut self, model: &mut Model, ended: bool) -> Result<String, String> {
         if self.whole {
-            return Ok(Step { whole: true, ..Step::default() });
+            return Ok(String::new());
         }
         let available = wav::sample_count(&self.sound).map_err(|e| e.to_string())?;
         let frames_ready = (available.saturating_sub(self.read_until)) / self.frame_samples;
         let frames = frames_ready.min(READ_PER_STEP_SECONDS * 1000 / u64::from(FRAME_MS));
-        let mut step = Step::default();
+        let mut text = String::new();
 
         if frames > 0 {
             let samples = wav::read_samples(&self.sound, self.read_until, (frames * self.frame_samples) as usize)
@@ -165,7 +155,7 @@ impl Transcriber {
                     }
                 };
                 if let Some(span) = self.segmenter.push_judged(Segmenter::level_db(frame), voiced) {
-                    self.transcribe(model, span, &mut step)?;
+                    self.transcribe(model, span, &mut text)?;
                 }
             }
             self.forget_unneeded();
@@ -174,16 +164,15 @@ impl Transcriber {
         let at_end = self.read_until + self.frame_samples > available;
         if ended && at_end {
             if let Some(span) = self.segmenter.flush() {
-                self.transcribe(model, span, &mut step)?;
+                self.transcribe(model, span, &mut text)?;
             }
             self.write(&format!("{available}\n"))?;
             self.whole = true;
-            step.whole = true;
         }
-        Ok(step)
+        Ok(text)
     }
 
-    fn transcribe(&mut self, model: &mut Model, span: Span, step: &mut Step) -> Result<(), String> {
+    fn transcribe(&mut self, model: &mut Model, span: Span, out: &mut String) -> Result<(), String> {
         let start = self.origin + span.start * self.frame_samples;
         let end = self.origin + span.end * self.frame_samples;
         let from = (start - self.buffer_start) as usize;
@@ -194,10 +183,10 @@ impl Transcriber {
         self.write_line(end, span.pause, text)?;
         self.pause |= span.pause;
         if !text.is_empty() {
-            if !step.text.is_empty() {
-                step.text.push_str(if self.pause { "\n\n" } else { " " });
+            if !out.is_empty() {
+                out.push_str(if self.pause { "\n\n" } else { " " });
             }
-            step.text.push_str(text);
+            out.push_str(text);
             self.pause = false;
         }
         Ok(())

@@ -221,7 +221,7 @@ pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: J
 pub fn step<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong, model: jlong, ended: jboolean) -> JString<'l> {
     env.with_env(|env| {
         let (transcriber, model) = unsafe { (&mut *(transcriber as *mut Transcriber), &mut *(model as *mut Model)) };
-        let stepped = transcriber.step(model, ended).map(|s| s.text).map_err(io_error);
+        let stepped = transcriber.step(model, ended).map_err(io_error);
         let text = or_throw(env, stepped)?;
         JString::from_str(env, text)
     })

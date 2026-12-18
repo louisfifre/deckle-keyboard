@@ -66,7 +66,6 @@ impl Journal {
 pub struct Step {
     pub text: String,
     pub whole: bool,
-    pub idle: bool,
 }
 
 pub struct Transcriber {
@@ -139,12 +138,12 @@ impl Transcriber {
 
     pub fn step(&mut self, model: &mut Model, ended: bool) -> Result<Step, String> {
         if self.whole {
-            return Ok(Step { whole: true, idle: true, ..Step::default() });
+            return Ok(Step { whole: true, ..Step::default() });
         }
         let available = wav::sample_count(&self.sound).map_err(|e| e.to_string())?;
         let frames_ready = (available.saturating_sub(self.read_until)) / self.frame_samples;
         let frames = frames_ready.min(READ_PER_STEP_SECONDS * 1000 / u64::from(FRAME_MS));
-        let mut step = Step { idle: frames == 0, ..Step::default() };
+        let mut step = Step::default();
 
         if frames > 0 {
             let samples = wav::read_samples(&self.sound, self.read_until, (frames * self.frame_samples) as usize)

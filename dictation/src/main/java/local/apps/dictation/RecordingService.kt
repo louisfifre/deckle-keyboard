@@ -404,7 +404,7 @@ class RecordingService : Service() {
                     break
                 }
             }
-        } catch (e: IOException) {
+        } catch (e: Throwable) {
             EventLog.error("service", "sound not written", e)
             failed = true
         } finally {
@@ -412,7 +412,7 @@ class RecordingService : Service() {
         }
         try {
             Core.finish(handle)
-        } catch (e: IOException) {
+        } catch (e: Throwable) {
             EventLog.error("service", "file not closed", e)
             failed = true
         }

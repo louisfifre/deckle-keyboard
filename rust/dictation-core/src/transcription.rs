@@ -28,7 +28,11 @@ impl Journal {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Journal::default()),
             Err(e) => return Err(e),
         };
-        let content = String::from_utf8_lossy(&content);
+        Ok(Journal::parse(&content))
+    }
+
+    fn parse(content: &[u8]) -> Journal {
+        let content = String::from_utf8_lossy(content);
         let mut journal = Journal::default();
         let complete = match content.rfind('\n') {
             Some(i) => &content[..=i],
@@ -58,7 +62,7 @@ impl Journal {
                 journal.pause = false;
             }
         }
-        Ok(journal)
+        journal
     }
 }
 
@@ -87,10 +91,10 @@ impl Transcriber {
             return Err(io::Error::new(io::ErrorKind::InvalidData, format!("rate {rate} Hz")));
         }
         let path = journal_of(sound);
-        let journal_now = Journal::read(&path)?;
         let mut journal = OpenOptions::new().create(true).read(true).append(true).open(&path)?;
         let mut content = Vec::new();
         journal.read_to_end(&mut content)?;
+        let journal_now = Journal::parse(&content);
         let keep = content.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
         if keep < content.len() {
             journal.set_len(keep as u64)?;

@@ -14,8 +14,8 @@ android {
         applicationId = "local.apps.dictation"
         minSdk = 34
         targetSdk = 36
-        versionCode = 41
-        versionName = "0.18.8"
+        versionCode = 42
+        versionName = "0.18.9"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         buildConfigField("boolean", "CHIP", "$chip")
     }

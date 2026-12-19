@@ -1,4 +1,5 @@
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::transcription::{Journal, journal_of};
@@ -24,6 +25,22 @@ pub fn text(dir: &Path) -> String {
         .filter(|t| !t.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+pub fn save_text(sound: &Path, dir: &Path) -> io::Result<()> {
+    let text = Journal::read(&journal_of(sound))?.text;
+    let Some(stem) = sound.file_stem() else { return Ok(()) };
+    if text.is_empty() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    let mut name = stem.to_os_string();
+    name.push(".txt");
+    let target = dir.join(&name);
+    name.push(".part");
+    let part = dir.join(name);
+    fs::write(&part, text)?;
+    fs::rename(part, target)
 }
 
 pub fn give_back(dir: &Path) -> usize {

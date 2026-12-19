@@ -28,6 +28,7 @@
     <string name="model_waiting_paused">Paused by the phone</string>
     <string name="model_download_title">Deckle Dictation: speech model</string>
     <string name="model_missing_note">Waiting for the speech model. The sound is kept.</string>
+    <string name="model_preparing">Preparing transcription</string>
     <string name="model_loading">Preparing transcription. The first time on the AI chip can take a few minutes; the sound is kept.</string>
     <string name="transcription_failed">Transcription stopped: %1$s. The sound is kept; it resumes the next time the app opens.</string>
     <string name="mic_refused">Without microphone access, nothing can be recorded. Allow it in the app\'s settings.</string>

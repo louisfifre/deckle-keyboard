@@ -121,9 +121,9 @@ When it goes well:
 When it goes well:
 
 1. The same [gesture][gesture] stops the dictation at once: the last words said before it are in the text, and nothing said after it is.
-2. *(11 December)* The whole text is put on the phone's clipboard, ready for them to paste where they want, unless they turned that off; the product writes it into no field by itself. The dictation's own notification then says, in one line, that the text is copied: no second notification appears, nothing rings, and the notification does not reach a watch.
+2. *(11 December)* The whole text is put on the phone's clipboard, ready for them to paste where they want, unless they turned that off; the product writes it into no field by itself. The dictation's own notification then says, in one line, that the text is copied: no second notification appears, nothing rings, and the notification does not reach a watch. *(19 December)* That line stays two seconds, then the notification goes.
 3. *(11 December)* The whole text is copied and pastes whole, however long the dictation was: three hours of speech hold.
-4. *(11 December)* When the dictation was stopped from the tile, the quick settings fold away, so that the user sees the notification say the text is copied.
+4. *(19 December)* When the dictation was stopped from the tile, the quick settings stay open: the notification that says the text is copied is in them. The user folds them away.
 
 Otherwise:
 

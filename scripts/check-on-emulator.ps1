@@ -290,31 +290,6 @@ try {
         $about += @($version.Node.OwnerDocument.SelectNodes('//node') | ForEach-Object { $_.text } | Where-Object { $_ -and $_ -notin $about })
         $versionClickable = $version.Clickable
         $settingsAll = $settings + $about
-        Tap '^Dictation$'
-        Start-Sleep 1
-        Tap '^Profiles$'
-        $null = Find-Node '^Default$'
-        Save-Screen 'light-profiles'
-        Tap '^New profile$'
-        Tap '^Name$'
-        Shell 'input text Walk' | Out-Null
-        Start-Sleep 1
-        Save-Screen 'light-profile-new'
-        Tap '^Create$'
-        $walk = $null
-        $deadline = (Get-Date).AddSeconds(10)
-        $selected = $false
-        while (-not $selected -and (Get-Date) -lt $deadline) {
-            $walk = Find-Node '^Walk$'
-            $row = $walk
-            while ($row -and $row.Name -eq 'node' -and $row.checked -ne 'true' -and $row.selected -ne 'true') { $row = $row.ParentNode }
-            $selected = [bool]($row -and $row.Name -eq 'node')
-            if (-not $selected) { Start-Sleep 1 }
-        }
-        Save-Screen 'light-profiles-two'
-        Tap '^Delete profile$'
-        Start-Sleep 1
-        $walkGone = -not (Test-Node '^Walk$')
         for ($i = 0; $i -lt 4 -and -not (Test-Node '^Start$'); $i++) { Shell 'input keyevent KEYCODE_BACK' | Out-Null; Start-Sleep 1 }
         $mainBack = Test-Node '^Start$'
         $controls = { param($screen) @($screen.Controls | Where-Object { $_ -ne 'Message' }) }
@@ -322,12 +297,11 @@ try {
         $idleOk = -not (Compare-Object (& $controls $idle) $toolbar) -and -not (Compare-Object $idle.Texts ('Settings', 'Start', 'Copy'))
         $recordingOk = -not (Compare-Object (& $controls $recording) ('Copy (disabled)', 'Settings', 'Stop')) -and 'Voice level' -in $recording.Labels
         $stoppedOk = -not (Compare-Object (& $controls $stopped) $toolbar)
-        $settingsOk = -not (@('Cut the text after a silence of', 'Start a paragraph after a pause of', 'Keep the sound of every dictation', 'Profiles') | Where-Object { $_ -notin $settings }) -and
-            -not (@('Send log', 'Information', 'Speech model', 'Version') | Where-Object { $_ -notin $about }) -and -not ($settingsAll -match 'Clear|Copy text')
+        $settingsOk = -not (@('Cut the text after a silence of', 'Start a paragraph after a pause of', 'Keep the sound of every dictation') | Where-Object { $_ -notin $settings }) -and
+            -not (@('Send log', 'Information', 'Speech model', 'Version') | Where-Object { $_ -notin $about }) -and -not ($settingsAll -match 'Clear|Copy text|Profiles')
         $aboutOk = $log.Clickable -and -not $versionClickable
-        $profilesOk = $selected -and $walkGone -and $mainBack
         $running = Test-StillRunning
-        ($idleOk -and $recordingOk -and $stoppedOk -and $geometryOk -and $settingsOk -and $aboutOk -and $profilesOk -and -not $running),
+        ($idleOk -and $recordingOk -and $stoppedOk -and $geometryOk -and $settingsOk -and $aboutOk -and $mainBack -and -not $running),
             "as expected: idle $idleOk, recording $recordingOk, stopped $stoppedOk, settings $settingsOk; service still running 30 s after: $running",
             "idle, empty frame: controls $($idle.Controls -join ', '); texts: $($idle.Texts -join ' | ')",
             "recording: controls $($recording.Controls -join ', '); voice level shown: $('Voice level' -in $recording.Labels)",
@@ -336,7 +310,7 @@ try {
             "settings sheet, Dictation tab: $($settings -join ' | ')",
             "settings sheet, About tab: $($about -join ' | ')",
             "Send log is clickable and the information rows are not: $aboutOk (Send log clickable: $($log.Clickable); an information row clickable: $versionClickable)",
-            "profiles: new profile Walk selected: $selected; Walk gone after delete: $walkGone; main screen back: $mainBack"
+            "main screen back after the settings: $mainBack"
     }
 
     Invoke-Check 'keyboard' {

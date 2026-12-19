@@ -47,6 +47,8 @@ object Core {
 
     external fun text(dir: String): String
 
+    external fun saveText(sound: String, dir: String)
+
     external fun giveBack(dir: String): Int
 
     external fun clear(dir: String)

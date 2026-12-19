@@ -49,7 +49,6 @@ class RecordingService : Service() {
         private const val SUSPENSION_SILENCE_MS = 9_000
 
         fun dictations(context: Context) = File(context.filesDir, "dictations")
-
         fun texts(context: Context) = File(context.getExternalFilesDir(null), "texts")
         fun model(context: Context) = File(context.getExternalFilesDir(null), "model")
 
@@ -614,8 +613,10 @@ class RecordingService : Service() {
                 }
                 if (Core.isWhole(handle)) {
                     EventLog.info("transcription", "text whole: ${sound.name}")
-                    saveText(sound)
-                    EventLog.info("service", "text saved: ${sound.name}")
+                    if (said) {
+                        saveText(sound)
+                        EventLog.info("service", "text saved: ${sound.name}")
+                    }
                     if (Settings.keepSound.on(this)) keep(sound)
                     if (said) copy()
                     changed()

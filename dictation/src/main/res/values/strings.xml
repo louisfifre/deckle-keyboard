@@ -78,6 +78,7 @@
     <string name="key_cursor_left">Move cursor left</string>
     <string name="key_cursor_right">Move cursor right</string>
     <string name="key_delete_word">Delete word</string>
+    <string name="tile_name">Dictation</string>
     <string name="tile_idle">Tap to dictate</string>
     <string name="tile_recording">Recording</string>
     <string name="tile_suspended">Paused</string>

@@ -594,14 +594,14 @@ try {
         Start-Sleep 2
         Tap '^Deckle Dictation$'
         Start-Sleep 2
-        $folded = -not (Test-Node '^Deckle Dictation$')
+        $openAtStop = Test-Node '^Deckle Dictation$'
         Start-Sleep 2
         $stopped = -not (Test-StillRunning)
         $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'
         Shell 'locksettings clear --old 1234; cmd statusbar collapse; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' | Out-Null
         $dictation = Get-Dictation
-        ($started -and $stopped -and $folded -and $stillLocked -and $dictation.HeaderSeconds -gt 2),
-            "screen locked by a PIN all along: $stillLocked", "the quick settings fold away at the stop: $folded",
+        ($started -and $stopped -and $openAtStop -and $stillLocked -and $dictation.HeaderSeconds -gt 2),
+            "screen locked by a PIN all along: $stillLocked", "the quick settings stay open at the stop: $openAtStop",
             "lock screen before the touch: $locked", "recording after the first touch: $started (notifications of the app: $notified)",
             "stopped after the second touch: $stopped", "$($dictation.Name): $($dictation.HeaderSeconds) s"
     }

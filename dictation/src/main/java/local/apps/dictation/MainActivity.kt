@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
                                 .padding(start = TEXT_INSET, end = TEXT_INSET, top = if (notice == null || loading || release != null || updating != null) 16.dp else 0.dp, bottom = 16.dp),
                         ) {
                             Words(text, frameColor)
-                            if (loading) Loading(notice.orEmpty()) else if (busy) Waiting(live)
+                            if (loading) Loading() else if (busy) Waiting(live)
                         }
                     }
                 }
@@ -404,16 +404,9 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun Loading(text: String) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LoadingIndicator()
-            Text(
-                text,
-                Modifier.padding(start = 12.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    private fun Loading() {
+        val preparing = stringResource(R.string.model_preparing)
+        LoadingIndicator(Modifier.padding(vertical = 8.dp).semantics { contentDescription = preparing })
     }
 
     private class Live {

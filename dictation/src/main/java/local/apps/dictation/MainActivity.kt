@@ -301,10 +301,16 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun Action(icon: Int, word: Int, size: Dp, filled: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+        var fits by remember { mutableStateOf(true) }
         val content: @Composable RowScope.() -> Unit = {
-            Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.iconSizeFor(size)))
-            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(size)))
-            Text(stringResource(word), style = ButtonDefaults.textStyleFor(size), maxLines = 1)
+            Icon(painterResource(icon), if (fits) null else stringResource(word), Modifier.size(ButtonDefaults.iconSizeFor(size)))
+            if (fits) {
+                Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(size)))
+                Text(
+                    stringResource(word), style = ButtonDefaults.textStyleFor(size), maxLines = 1, softWrap = false,
+                    onTextLayout = { if (it.hasVisualOverflow) fits = false },
+                )
+            }
         }
         val padding = ButtonDefaults.contentPaddingFor(size)
         if (filled) Button(

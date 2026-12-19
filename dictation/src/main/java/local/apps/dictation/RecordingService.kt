@@ -42,7 +42,7 @@ class RecordingService : Service() {
         const val TAG = "Dictation"
         private const val CHANNEL = "dictation"
         private const val LAST_WORDS = 160
-        private const val COPIED_TOLD_MS = 3_000L
+        private const val COPIED_TOLD_MS = 2_000L
         private const val BUFFER_BYTES = 192_000
         private const val THREADS = 4
         private const val NO_VOICE_MS = 5_000L

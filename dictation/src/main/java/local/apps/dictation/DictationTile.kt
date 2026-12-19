@@ -24,22 +24,21 @@ class DictationTile : TileService() {
         EventLog.info("tile", "listening, shown ${if (suspended) "suspended" else if (recording) "recording" else "idle"}")
     }
 
-    /**
-     * Starts or stops through [StartActivity], which Android lets the tile open while it folds
-     * the quick settings away: the user is back where they were, and at a stop they see the
-     * notification say the text is copied as the panel closes.
-     */
     override fun onClick() {
-        val stop = RecordingService.current != null
-        val intent = Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (stop) intent.action = RecordingService.ACTION_STOP
-        EventLog.info("tile", "clicked: ${if (stop) "stop" else "start"} through StartActivity")
-        // One request code per action, so that the two never stand for each other.
-        startActivityAndCollapse(PendingIntent.getActivity(this, if (stop) 1 else 0, intent, PendingIntent.FLAG_IMMUTABLE))
-        if (stop) qsTile?.apply {
-            state = Tile.STATE_INACTIVE
-            subtitle = getString(R.string.tile_idle)
-            updateTile()
+        if (RecordingService.current != null) {
+            EventLog.info("tile", "clicked: stop, the quick settings stay open")
+            startService(Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_STOP))
+            qsTile?.apply {
+                state = Tile.STATE_INACTIVE
+                subtitle = getString(R.string.tile_idle)
+                updateTile()
+            }
+            return
         }
+        // Android lets the microphone start only from an app the user sees: started from here,
+        // it is refused once the app has left the screen for a while.
+        EventLog.info("tile", "clicked: start through StartActivity")
+        val intent = Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
     }
 }

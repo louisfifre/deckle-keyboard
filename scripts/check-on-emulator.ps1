@@ -559,16 +559,16 @@ try {
         $locked = (Shell 'dumpsys window | grep -m1 mDreamingLockscreen; dumpsys window | grep -m1 isKeyguardShowing') -replace "`n", ' '
         Shell 'cmd statusbar expand-settings' | Out-Null
         Start-Sleep 2
-        Tap '^Deckle Dictation$'
+        Tap '^Dictation$'
         $started = $false
         for ($i = 0; $i -lt 30 -and -not $started; $i++) { Start-Sleep 1; $started = Test-Recording }
         Start-Sleep 4
         $notified = (Shell "dumpsys notification --noredact | grep -c 'pkg=$pkg'").Trim()
         Shell 'cmd statusbar expand-settings' | Out-Null
         Start-Sleep 2
-        Tap '^Deckle Dictation$'
+        Tap '^Dictation$'
         Start-Sleep 2
-        $openAtStop = Test-Node '^Deckle Dictation$'
+        $openAtStop = Test-Node '^Dictation$'
         Start-Sleep 2
         $stopped = -not (Test-StillRunning)
         $stillLocked = (Shell 'dumpsys window | grep -m1 isKeyguardShowing') -match 'true'

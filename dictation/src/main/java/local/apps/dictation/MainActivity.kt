@@ -500,10 +500,11 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun SettingsSheet(modelReady: Boolean, onClose: () -> Unit, onProfiles: () -> Unit) {
-        ModalBottomSheet(onDismissRequest = onClose) {
-            val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        val sheet = MaterialTheme.colorScheme.surfaceContainerLow
+        ModalBottomSheet(onDismissRequest = onClose, containerColor = sheet) {
+            val colors = ListItemDefaults.colors(containerColor = sheet)
             var tab by remember { mutableIntStateOf(0) }
-            PrimaryTabRow(selectedTabIndex = tab) {
+            PrimaryTabRow(selectedTabIndex = tab, containerColor = sheet) {
                 listOf(R.string.settings_tab_dictation, R.string.settings_tab_about).forEachIndexed { i, label ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(stringResource(label)) })
                 }
@@ -535,7 +536,7 @@ class MainActivity : ComponentActivity() {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.send_log)) },
                         supportingContent = { Text(stringResource(R.string.send_log_help)) },
-                        leadingContent = { Icon(painterResource(R.drawable.send), null) },
+                        leadingContent = { Icon(painterResource(R.drawable.share), null) },
                         trailingContent = { Icon(painterResource(R.drawable.chevron_right), null) },
                         colors = colors,
                         modifier = Modifier.clickable { sendLog() },

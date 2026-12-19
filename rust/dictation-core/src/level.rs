@@ -33,7 +33,7 @@ impl VoiceLevel {
 
     fn background(&self) -> f32 {
         let mut sorted: Vec<f32> = self.levels.iter().copied().collect();
-        sorted.sort_by(f32::total_cmp);
-        sorted[((sorted.len() - 1) as f32 * BACKGROUND_QUANTILE) as usize]
+        let index = ((sorted.len() - 1) as f32 * BACKGROUND_QUANTILE) as usize;
+        *sorted.select_nth_unstable_by(index, f32::total_cmp).1
     }
 }

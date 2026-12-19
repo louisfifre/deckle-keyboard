@@ -118,6 +118,28 @@ fn in_a_room() -> VoiceLevel {
 }
 
 #[test]
+fn the_level_follows_the_tenth_quietest_of_the_last_thirty_seconds() {
+    let mut shown = VoiceLevel::default();
+    let mut history: Vec<f32> = Vec::new();
+    let mut value = 0.0f32;
+    let mut seed = 12345u32;
+    for _ in 0..1500 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let db = -90.0 + (seed >> 16) as f32 / 65536.0 * 90.0;
+        if history.len() == 600 {
+            history.remove(0);
+        }
+        history.push(db.max(-70.0));
+        let mut sorted = history.clone();
+        sorted.sort_by(f32::total_cmp);
+        let background = sorted[((sorted.len() - 1) as f32 * 0.1) as usize];
+        value += SMOOTHING * (level::of_db(db, background) - value);
+        shown.push(db);
+        assert_eq!(shown.value().to_bits(), value.to_bits());
+    }
+}
+
+#[test]
 fn the_level_glides_towards_the_voice_frame_by_frame() {
     let mut shown = in_a_room();
     assert_eq!(shown.value(), 0.0);

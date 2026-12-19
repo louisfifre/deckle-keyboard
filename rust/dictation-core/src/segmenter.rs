@@ -177,7 +177,7 @@ impl Segmenter {
         if sorted.is_empty() {
             return f32::NEG_INFINITY;
         }
-        sorted.sort_by(f32::total_cmp);
-        sorted[((sorted.len() - 1) as f32 * BACKGROUND_QUANTILE) as usize]
+        let index = ((sorted.len() - 1) as f32 * BACKGROUND_QUANTILE) as usize;
+        *sorted.select_nth_unstable_by(index, f32::total_cmp).1
     }
 }

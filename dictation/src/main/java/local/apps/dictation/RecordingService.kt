@@ -136,6 +136,15 @@ class RecordingService : Service() {
     override fun onCreate() {
         super.onCreate()
         EventLog.info("service", "created")
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel("recording")
+        manager.deleteNotificationChannel("ready")
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -628,15 +637,6 @@ class RecordingService : Service() {
     }
 
     private fun notification(recording: Boolean): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.deleteNotificationChannel("recording")
-        manager.deleteNotificationChannel("ready")
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                setSound(null, null)
-                enableVibration(false)
-            }
-        )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -658,26 +658,22 @@ class RecordingService : Service() {
             ).build(),
             Notification.Action.Builder(null, getString(R.string.stop), stop).build(),
         )
-        val builder = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(title)
-            .setContentText(if (recording && notice == null && shown.isNotEmpty()) shown else plain)
+        val base = { text: String ->
+            Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setActions(*actions.toTypedArray())
+        }
+        val builder = base(if (recording && notice == null && shown.isNotEmpty()) shown else plain)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setLocalOnly(true)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(
-                Notification.Builder(this, CHANNEL)
-                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                    .setContentTitle(title)
-                    .setContentText(plain)
-                    .setActions(*actions.toTypedArray())
-                    .build()
-            )
+            .setPublicVersion(base(plain).build())
         if (recording && shown.isNotEmpty()) builder.setStyle(Notification.BigTextStyle().bigText(if (notice == null) shown else "$notice\n$shown"))
-        builder.setActions(*actions.toTypedArray())
         return builder.build()
     }
 

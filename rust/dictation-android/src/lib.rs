@@ -80,9 +80,10 @@ pub fn append<'l>(
     length: jint,
 ) {
     env.with_env(|env| {
-        let mut bytes = vec![0i8; length as usize];
-        sound.get_region(env, 0, &mut bytes)?;
-        let bytes: Vec<u8> = bytes.into_iter().map(|b| b as u8).collect();
+        let mut bytes = vec![0u8; length as usize];
+        // SAFETY: i8 and u8 have the same size and alignment, and every bit pattern is valid for both.
+        let region = unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<i8>(), bytes.len()) };
+        sound.get_region(env, 0, region)?;
         let recording = unsafe { &mut *(handle as *mut Recording) };
         let written = recording.append(&bytes);
         or_throw(env, written)
@@ -221,7 +222,7 @@ pub fn openTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: J
 pub fn step<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong, model: jlong, ended: jboolean) -> JString<'l> {
     env.with_env(|env| {
         let (transcriber, model) = unsafe { (&mut *(transcriber as *mut Transcriber), &mut *(model as *mut Model)) };
-        let stepped = transcriber.step(model, ended).map(|s| s.text).map_err(io_error);
+        let stepped = transcriber.step(model, ended).map_err(io_error);
         let text = or_throw(env, stepped)?;
         JString::from_str(env, text)
     })

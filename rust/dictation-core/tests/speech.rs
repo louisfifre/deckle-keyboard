@@ -61,7 +61,9 @@ fn compare(reference: &str, text: &str) -> (usize, usize, usize) {
 }
 
 fn run_to_end(transcriber: &mut Transcriber, model: &mut Model) {
-    while !transcriber.step(model, true).unwrap().whole {}
+    while !transcriber.whole() {
+        transcriber.step(model, true).unwrap();
+    }
 }
 
 #[test]

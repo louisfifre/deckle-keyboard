@@ -179,10 +179,10 @@ impl Model {
             let feed = if on_chip { self.chip_feed } else { Feed::Whole };
             return encode(&mut self.preprocessor, &mut self.encoder, samples, feed);
         }
-        if self.processor_encoder.is_none() {
-            self.processor_encoder = Some(on_processor(self.env, &self.encoder_file, self.threads)?);
-        }
-        let encoder = self.processor_encoder.as_mut().expect("just loaded");
+        let encoder = match &mut self.processor_encoder {
+            Some(encoder) => encoder,
+            none => none.insert(on_processor(self.env, &self.encoder_file, self.threads)?),
+        };
         encode(&mut self.preprocessor, encoder, samples, Feed::Whole)
     }
 

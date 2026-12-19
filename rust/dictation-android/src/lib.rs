@@ -276,17 +276,6 @@ pub fn text<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) -
 }
 
 #[jni_mangle("local.apps.dictation.Core")]
-pub fn saveText<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, sound: JString<'l>, dir: JString<'l>) {
-    env.with_env(|env| {
-        let sound = path_of(env, &sound)?;
-        let dir = path_of(env, &dir)?;
-        let saved = dictations::save_text(&sound, &dir);
-        or_throw(env, saved)
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
-}
-
-#[jni_mangle("local.apps.dictation.Core")]
 pub fn giveBack<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, dir: JString<'l>) -> jint {
     env.with_env(|env| Result::Ok(dictations::give_back(&path_of(env, &dir)?) as jint)).resolve::<ThrowRuntimeExAndDefault>()
 }

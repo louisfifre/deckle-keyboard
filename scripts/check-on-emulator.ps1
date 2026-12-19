@@ -719,25 +719,6 @@ try {
             "log says: $note", '', $text.Text
     }
 
-    Invoke-Check 'text-saved-in-a-file' {
-        $first = Get-Text
-        $file = "/sdcard/Android/data/$pkg/files/texts/$($first.Name -replace '\.wav$', '.txt')"
-        $saved = Shell "cat $file"
-        $paragraphs = @($saved -split "`n`n" | Where-Object { $_.Trim() }).Count
-        Shell "am force-stop $pkg" | Out-Null
-        Open-App
-        Tap '^Start$'
-        Start-Sleep 4
-        Tap '^Stop$'
-        $second = Wait-Whole 120
-        $after = Shell "cat $file"
-        $files = @((Shell "ls /sdcard/Android/data/$pkg/files/texts") -split "`n" | Where-Object { $_.Trim() })
-        $ok = $first.Whole -and (Test-Same $saved $first.Text) -and $paragraphs -eq $first.Pauses + 1 -and $after -eq $saved -and $second.Name -ne $first.Name -and $files.Count -ge 2
-        $ok, "$file holds the whole text of $($first.Name): $(Test-Same $saved $first.Text), $($saved.Length) characters in $paragraphs paragraphs for $($first.Pauses) pauses",
-            "after the app was stopped and a new dictation $($second.Name) was made, the file is unchanged: $($after -eq $saved)",
-            "text files kept: $($files -join ', ')"
-    }
-
     Invoke-Check 'killed-mid-transcription' {
         Set-Microphone
         Open-App

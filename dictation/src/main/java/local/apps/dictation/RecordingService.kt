@@ -49,7 +49,6 @@ class RecordingService : Service() {
         private const val SUSPENSION_SILENCE_MS = 9_000
 
         fun dictations(context: Context) = File(context.filesDir, "dictations")
-        fun texts(context: Context) = File(context.getExternalFilesDir(null), "texts")
         fun model(context: Context) = File(context.getExternalFilesDir(null), "model")
 
         @Volatile
@@ -579,14 +578,6 @@ class RecordingService : Service() {
         }
     }
 
-    private fun saveText(sound: File) {
-        try {
-            Core.saveText(sound.path, texts(this).path)
-        } catch (e: IOException) {
-            EventLog.error("service", "text not saved: ${sound.name}", e)
-        }
-    }
-
     private fun transcribeOne(sound: File, model: Long) {
         val handle = Core.openTranscriber(sound.path, Settings.cut.value(this), Settings.paragraph.value(this))
         var said = sound !in recorded
@@ -603,7 +594,6 @@ class RecordingService : Service() {
                 if (added.isNotEmpty()) {
                     EventLog.info("transcription", "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
                     said = true
-                    saveText(sound)
                     if (sound in recorded) madeText = true else recovered = true
                     if (!ended) {
                         lastWords = "$lastWords ${added.replace("\n\n", " ")}".trim().takeLast(LAST_WORDS * 2)
@@ -613,10 +603,6 @@ class RecordingService : Service() {
                 }
                 if (Core.isWhole(handle)) {
                     EventLog.info("transcription", "text whole: ${sound.name}")
-                    if (said) {
-                        saveText(sound)
-                        EventLog.info("service", "text saved: ${sound.name}")
-                    }
                     if (Settings.keepSound.on(this)) keep(sound)
                     if (said) copy()
                     changed()

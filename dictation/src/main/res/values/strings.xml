@@ -92,13 +92,4 @@
     <string name="ready_part_text">A part isn\'t transcribed yet; its sound is kept. Open Deckle Dictation to see why.</string>
     <string name="not_ready_title">Text not ready yet</string>
     <string name="not_ready_text">Its sound is kept. Open Deckle Dictation to see why.</string>
-    <string name="profiles">Profiles</string>
-    <string name="profile_default">Default</string>
-    <string name="profile_values">Cut %1$s · Paragraph %2$s</string>
-    <string name="profile_new">New profile</string>
-    <string name="profile_name">Name</string>
-    <string name="profile_create">Create</string>
-    <string name="profile_cancel">Cancel</string>
-    <string name="profile_delete">Delete profile</string>
-    <string name="back">Back</string>
 </resources>

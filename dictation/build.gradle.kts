@@ -63,14 +63,15 @@ dependencies {
 
 val minSdk = android.defaultConfig.minSdk
 val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
-val clangFolder = "$sdk/ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/windows-x86_64/bin"
+val windowsHost = System.getProperty("os.name").startsWith("Windows")
+val clangFolder = "$sdk/ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/${if (windowsHost) "windows" else "linux"}-x86_64/bin"
 
 val buildRust = tasks.register("buildRust")
 mapOf("aarch64-linux-android" to "arm64-v8a", "x86_64-linux-android" to "x86_64").forEach { (triple, abi) ->
     val buildOne = tasks.register<Exec>("buildRust-$abi") {
         workingDir = rootProject.file("rust")
         commandLine("cargo", "build", "--release", "-p", "dictation-android", "--target", triple)
-        environment("CARGO_TARGET_${triple.uppercase().replace('-', '_')}_LINKER", "$clangFolder/$triple$minSdk-clang.cmd")
+        environment("CARGO_TARGET_${triple.uppercase().replace('-', '_')}_LINKER", "$clangFolder/$triple$minSdk-clang${if (windowsHost) ".cmd" else ""}")
         doLast {
             copy {
                 from(rootProject.file("rust/target/$triple/release/libdictation.so"))

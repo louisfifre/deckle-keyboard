@@ -37,6 +37,8 @@ object Core {
 
     external fun holdsVoice(transcriber: Long): Boolean
 
+    external fun heard(transcriber: Long): String
+
     external fun step(transcriber: Long, model: Long, ended: Boolean): String
 
     external fun isWhole(transcriber: Long): Boolean

@@ -592,7 +592,7 @@ class RecordingService : Service() {
                 }
                 holdsVoice = !ended && Core.holdsVoice(handle)
                 if (added.isNotEmpty()) {
-                    EventLog.info("transcription", "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time")
+                    EventLog.info("transcription", "text: ${added.length} characters, ${"%.1f".format(Core.speed(model))} times real time, ${Core.heard(handle)}")
                     said = true
                     if (sound in recorded) madeText = true else recovered = true
                     if (!ended) {

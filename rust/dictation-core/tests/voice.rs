@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use dictation_core::resample::{MODEL_RATE, to_model_rate};
-use dictation_core::segmenter::{FRAME_MS, Segmenter, Span};
+use dictation_core::segmenter::{FRAME_MS, MARGIN_FRAMES, Segmenter, Span};
 use dictation_core::voice::{Listening, Voice};
 use dictation_core::wav;
 
@@ -14,6 +14,8 @@ struct Setup {
 }
 
 const SPEECH_SECONDS: usize = 20;
+// Where Android's raw microphone puts a quiet voice at arm's length: 520 RMS for 94 dB SPL (compatibility requirement 5.11 C-1-5), so -75 dBFS for 55 dB SPL.
+const RAW_VOICE_DB: f32 = -75.0;
 
 fn setup() -> Option<Setup> {
     let (Ok(ort), Ok(model), Ok(speech)) =
@@ -103,4 +105,22 @@ fn in_a_noise_that_changes_the_utterances_end_when_the_voice_stops() {
     assert!(last <= last_quiet + FRAMES_PER_SECOND, "an utterance goes on {} frames into the noise: {found:?}", last - last_quiet);
     let kept = |spans: &[Span]| spans.iter().map(|u| u.end - u.start).sum::<u64>();
     assert!(kept(&found) * 10 >= kept(&quiet) * 9, "the noise hides the voice: {found:?}");
+}
+
+#[test]
+fn a_weak_voice_keeps_the_start_of_its_utterances() {
+    let Some(mut s) = setup() else { return };
+    let weaker = 10f32.powf((RAW_VOICE_DB - Segmenter::level_db(&s.speech)) / 20.0);
+    let weak: Vec<i16> = s.speech.iter().map(|&sample| (f32::from(sample) * weaker).round() as i16).collect();
+
+    let strong = utterances(&mut s.voice, &s.speech, s.rate);
+    let found = utterances(&mut s.voice, &weak, s.rate);
+    eprintln!("strong: {strong:?}\nweak: {found:?}");
+    for utterance in &strong {
+        let first_word = utterance.start + MARGIN_FRAMES;
+        assert!(
+            found.iter().any(|u| u.start <= first_word && first_word < u.end),
+            "the weak voice loses the start of {utterance:?}: {found:?}"
+        );
+    }
 }

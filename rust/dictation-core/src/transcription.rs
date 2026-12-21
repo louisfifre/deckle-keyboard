@@ -66,6 +66,13 @@ impl Journal {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    pub voice_db: f32,
+    pub peak_db: f32,
+    pub background_db: f32,
+}
+
 pub struct Transcriber {
     sound: PathBuf,
     journal: File,
@@ -80,6 +87,7 @@ pub struct Transcriber {
     deaf: bool,
     whole: bool,
     pause: bool,
+    heard: Option<Heard>,
 }
 
 const READ_PER_STEP_SECONDS: u64 = 10;
@@ -115,6 +123,7 @@ impl Transcriber {
             deaf: false,
             whole: journal_now.whole,
             pause: journal_now.pause,
+            heard: None,
         })
     }
 
@@ -128,6 +137,10 @@ impl Transcriber {
 
     pub fn holds_voice(&self) -> bool {
         self.segmenter.holds_voice()
+    }
+
+    pub fn heard(&self) -> Option<Heard> {
+        self.heard
     }
 
     pub fn step(&mut self, model: &mut Model, ended: bool) -> Result<String, String> {
@@ -181,7 +194,14 @@ impl Transcriber {
         let end = self.origin + span.end * self.frame_samples;
         let from = (start - self.buffer_start) as usize;
         let to = ((end - self.buffer_start) as usize).min(self.buffer.len());
-        let text = model.transcribe(&to_model_rate(&self.buffer[from..to], self.rate))?;
+        let sound = &self.buffer[from..to];
+        let peak = sound.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        self.heard = Some(Heard {
+            voice_db: Segmenter::level_db(sound),
+            peak_db: 20.0 * (f32::from(peak) / 32768.0).log10(),
+            background_db: self.segmenter.background(),
+        });
+        let text = model.transcribe(&to_model_rate(sound, self.rate))?;
         let text: String = text.chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect();
         let text = text.trim();
         self.write_line(end, span.pause, text)?;

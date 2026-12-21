@@ -79,6 +79,8 @@ fn a_long_dictation_comes_out_whole() {
     assert!(journal.whole);
     assert!(missing * 100 <= count, "more than 1 % of the words are missing");
     assert!(edits * 100 <= count * 8, "more than 8 % of the words are wrong");
+    let heard = transcriber.heard().unwrap();
+    assert!(heard.background_db < heard.voice_db && heard.voice_db <= heard.peak_db, "{heard:?}");
 }
 
 #[test]

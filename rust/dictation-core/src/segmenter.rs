@@ -172,7 +172,7 @@ impl Segmenter {
         Some(span)
     }
 
-    fn background(&self) -> f32 {
+    pub fn background(&self) -> f32 {
         let mut sorted: Vec<f32> = self.levels.iter().copied().filter(|l| l.is_finite()).collect();
         if sorted.is_empty() {
             return f32::NEG_INFINITY;

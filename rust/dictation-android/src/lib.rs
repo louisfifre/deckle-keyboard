@@ -249,6 +249,19 @@ pub fn holdsVoice<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: 
 }
 
 #[jni_mangle("local.apps.dictation.Core")]
+pub fn heard<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong) -> JString<'l> {
+    env.with_env(|env| {
+        // SAFETY: as in `step`.
+        let transcriber = unsafe { &*(transcriber as *const Transcriber) };
+        let heard = transcriber.heard().map_or(String::new(), |h| {
+            format!("voice {:.0} dBFS, peak {:.0} dBFS, background {:.0} dBFS", h.voice_db, h.peak_db, h.background_db)
+        });
+        JString::from_str(env, heard)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[jni_mangle("local.apps.dictation.Core")]
 pub fn freeTranscriber<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, transcriber: jlong) {
     env.with_env(|_| {
         drop(unsafe { Box::from_raw(transcriber as *mut Transcriber) });

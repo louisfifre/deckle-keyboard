@@ -12,6 +12,11 @@ const WINDOW: usize = 512;
 const CONTEXT: usize = 64;
 pub const THRESHOLD: f32 = 0.5;
 
+const FULL: f32 = 0.5;
+// Silero misses the start of a voice under about -60 dBFS, where Android's raw microphone puts a voice at arm's length; 30 dB bring it back into what Silero hears.
+const MOST_GAIN: f32 = 31.6;
+const FADE_SECONDS: f32 = 2.0;
+
 pub struct Voice {
     session: Session,
 }
@@ -20,11 +25,12 @@ pub struct Listening {
     state: Vec<f32>,
     context: Vec<f32>,
     pending: Vec<f32>,
+    loudest: f32,
 }
 
 impl Default for Listening {
     fn default() -> Self {
-        Listening { state: vec![0.0; 2 * 128], context: vec![0.0; CONTEXT], pending: Vec::new() }
+        Listening { state: vec![0.0; 2 * 128], context: vec![0.0; CONTEXT], pending: Vec::new(), loudest: 0.0 }
     }
 }
 
@@ -41,7 +47,11 @@ impl Voice {
     }
 
     pub fn hears(&mut self, listening: &mut Listening, samples: &[f32]) -> Result<bool, String> {
-        listening.pending.extend_from_slice(samples);
+        let peak = samples.iter().fold(0f32, |peak, s| peak.max(s.abs()));
+        let fade = 0.5f32.powf(samples.len() as f32 / MODEL_RATE as f32 / FADE_SECONDS);
+        listening.loudest = (listening.loudest * fade).max(peak);
+        let gain = (FULL / listening.loudest).clamp(1.0, MOST_GAIN);
+        listening.pending.extend(samples.iter().map(|s| s * gain));
         let mut heard = false;
         while listening.pending.len() >= WINDOW {
             heard |= self.window(listening).map_err(|e| format!("voice detector: {e}"))? >= THRESHOLD;
